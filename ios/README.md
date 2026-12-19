@@ -40,7 +40,11 @@ Plan a re-install on **12 or 13 Jan**, just before leaving, so it lasts the whol
 - **iPhone 14 / 14 Pro Max:** Apple does not give UWB direction on these models, so the app uses
   Apple's camera assist. Hold the phone upright and sweep it slowly left and right; the arrow appears
   after a second or two. Distance works right away.
-- Both people need the app open for the exact arrow. **Ring their phone** plays a sound on theirs.
+- **Works with the phone locked:** after two phones have met once with the app open (they pair over
+  Bluetooth by themselves), the exact finder keeps running in the background. A small "Family finder on"
+  card shows on the Lock Screen / Dynamic Island with the nearest person's distance (Apple requires this
+  card for background UWB, iOS 18.4+). Swiping the app away fully closes it and stops this.
+- **Ring their phone** plays a sound on theirs (while their app is open).
 - Location sharing over the internet turns on by itself on trip days (13–18 Jan), also when the app is
   closed, unless that person switched it off. To test before the trip, open Find family → ⚙︎ →
   **Share my location**. The phone must have joined the family (invite link). Allow location **Always**
@@ -48,7 +52,9 @@ Plan a re-install on **12 or 13 Jan**, just before leaving, so it lasts the whol
 
 ## For developers
 
-- `DarshanYatra.xcodeproj` (Xcode 16+, iOS 16+), no third-party code.
+- `DarshanYatra.xcodeproj` (Xcode 16+, iOS 16.2+; background UWB needs iOS 18.4+), no third-party code.
+- Targets: `DarshanYatra` (app) and `FinderWidget` (Live Activity extension). `DarshanYatra/Shared` is in both.
+  Bundle id comes from the `APP_BUNDLE_ID` build setting (extension = `$(APP_BUNDLE_ID).finder`).
 - `Sources/Web` — WKWebView shell, JS bridge (`window.YatraNative`), native `navigator.geolocation`.
 - `Sources/Find` — `PeerLink` (MultipeerConnectivity), `UWBLink` (Nearby Interaction),
   `LocationService` (CoreLocation), `RelayClient` (background positions into the web app's encrypted

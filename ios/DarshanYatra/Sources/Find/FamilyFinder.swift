@@ -136,16 +136,25 @@ final class FamilyFinder: ObservableObject, PeerLinkDelegate, UWBLinkDelegate {
         switch p {
         case .active:
             active = true
+            if !links.isEmpty || onTripDays { pushLiveActivity() } else { FinderLiveActivity.shared.end() }
             LocationService.shared.appBecameActive()
             if let p = peers { p.start() } else { restartPeers() }
             updateSharing()
             if showFinder { startFinderServices() }
+        case .inactive:
+            // Going to the background: the Live Activity must start now, while still allowed.
+            if active { startLiveActivityIfUseful() }
         case .background:
             active = false
-            peers?.stop()                 // Bluetooth finding only runs while the app is open
-            links.values.forEach { $0.stop() }
-            links = [:]
-            for k in members.keys { members[k]?.connected = false; members[k]?.uwb = nil }
+            startLiveActivityIfUseful()
+            peers?.stop()                 // Bluetooth / Wi-Fi discovery only runs while the app is open
+            for k in members.keys { members[k]?.connected = false }
+            if !FinderLiveActivity.shared.isRunning {
+                // No Live Activity (switched off by the person): iOS pauses UWB anyway.
+                links.values.forEach { $0.stop() }
+                links = [:]
+                for k in members.keys { members[k]?.uwb = nil }
+            }
             stopFinderServices()
             LocationService.shared.appWentBackground()
             updateSharing()
@@ -224,9 +233,8 @@ final class FamilyFinder: ObservableObject, PeerLinkDelegate, UWBLinkDelegate {
     }
 
     func peerDisconnected(device: String) {
+        // Keep the UWB session: it carries on without Bluetooth (and in the background with the Live Activity).
         members[device]?.connected = false
-        members[device]?.uwb = nil
-        links.removeValue(forKey: device)?.stop()
     }
 
     func peerReceived(_ msg: PeerMessage) {
@@ -294,6 +302,7 @@ final class FamilyFinder: ObservableObject, PeerLinkDelegate, UWBLinkDelegate {
         if r.azimuth == nil, let old = m.uwb, old.azimuth != nil, -old.at.timeIntervalSinceNow < 1.5 { r.azimuth = old.azimuth }
         m.uwb = r
         members[link.device] = m
+        pushLiveActivity()
     }
 
     func uwb(_ link: UWBLink, hint: ConvergenceHint) {
@@ -304,7 +313,32 @@ final class FamilyFinder: ObservableObject, PeerLinkDelegate, UWBLinkDelegate {
         peers?.send(PeerMessage(kind: .token, device: identity.device, name: displayName, token: token), to: link.device)
     }
 
-    func uwbLost(_ link: UWBLink) { members[link.device]?.uwb = nil }
+    func uwbLost(_ link: UWBLink) {
+        // The other phone ended its session (app closed). A new one starts when they meet again.
+        members[link.device]?.uwb = nil
+        links.removeValue(forKey: link.device)?.stop()
+        pushLiveActivity()
+    }
+
+    // MARK: Lock Screen Live Activity
+
+    private var liveState: FinderAttributes.ContentState {
+        let near = members.values.filter { $0.uwbFresh }.min { ($0.uwb?.distance ?? 999) < ($1.uwb?.distance ?? 999) }
+        return FinderAttributes.ContentState(
+            nearest: near?.name ?? "",
+            distance: near?.uwb?.distance.map(Double.init) ?? -1,
+            exact: near != nil,
+            count: links.count,
+            gujarati: identity.lang == "gu")
+    }
+
+    /// Worth showing when family phones are linked by UWB, or on trip days.
+    private func startLiveActivityIfUseful() {
+        guard !links.isEmpty || onTripDays else { return }
+        FinderLiveActivity.shared.start(liveState)
+    }
+
+    private func pushLiveActivity() { FinderLiveActivity.shared.update(liveState) }
 
     // MARK: Location + internet sharing
 

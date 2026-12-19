@@ -22,6 +22,20 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>
+		<string>nearby-interaction</string>
+	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Darshan Yatra</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>darshanyatra</string>
+			</array>
+		</dict>
 	</array>
 	<key>WKAppBoundDomains</key>
 	<array>

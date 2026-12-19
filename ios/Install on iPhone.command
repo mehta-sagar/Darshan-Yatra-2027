@@ -103,7 +103,7 @@ MSG
   if ! xcodebuild -project DarshanYatra.xcodeproj -scheme DarshanYatra -configuration Release \
       -destination "id=$UDID" -derivedDataPath build \
       -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
-      DEVELOPMENT_TEAM="$TEAM" PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" CODE_SIGN_STYLE=Automatic \
+      DEVELOPMENT_TEAM="$TEAM" APP_BUNDLE_ID="$BUNDLE_ID" CODE_SIGN_STYLE=Automatic \
       build > build/last-build.log 2>&1; then
     grep -E "error:|requires a provisioning|No profiles|not available" build/last-build.log | head -8
     if grep -q "is not available\|cannot be registered\|already in use" build/last-build.log; then

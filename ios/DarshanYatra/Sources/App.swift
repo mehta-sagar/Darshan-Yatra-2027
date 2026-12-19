@@ -34,5 +34,8 @@ struct RootView: View {
                 )
             }
             .onChange(of: phase) { family.scenePhaseChanged($0) }
+            .onOpenURL { url in
+                if url.scheme == "darshanyatra" { family.open(focus: nil) }
+            }
     }
 }
