@@ -1,4 +1,4 @@
-import { local, openCloud, parseConfig, newId } from "./store.js";
+import { local, openCloud, parseConfig, newId, openRelay, newFamilySecret } from "./store.js";
 
 const { TRIP, TEMPLES, LEGS, CAUTIONS, STOPS, DAYS, PACKING, SOS, HOTELS, SPEED, PHOTO, EXTRA_TEMPLES, SCAMS, I18N } = window;
 const HAZARDS = window.HAZARDS || [];
@@ -15,7 +15,7 @@ const S = {
   me: localStorage.getItem("me") || "",
   device: localStorage.getItem("device") || (() => { const d = newId(); localStorage.setItem("device", d); return d; })(),
   store: local,
-  data: { expenses: [], packing: [], contacts: [], members: [], picks: [], checkins: [] },
+  data: { expenses: [], packing: [], contacts: [], members: [], picks: [], checkins: [], locs: [] },
   unsub: [],
   placesTab: "temples",
   page: null,
@@ -66,9 +66,10 @@ const ext = (href, label, cls = "btn sm line") => safeUrl(href) ? h("a", { class
 const tel = n => String(n || "").replace(/[^0-9+]/g, "");
 const km = (a, b) => { const R = 6371, r = Math.PI / 180, dl = (b[0] - a[0]) * r, dn = (b[1] - a[1]) * r; const x = Math.sin(dl / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
 
-function toast(msg) {
-  const el = $("#toast"); el.textContent = msg; el.classList.remove("hidden");
-  clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.add("hidden"), 2600);
+function toast(msg, action) {
+  const el = $("#toast"); el.replaceChildren(h("span", null, msg)); el.classList.remove("hidden");
+  if (action) el.append(h("button", { class: "toast-act", onclick: e => { e.stopPropagation(); el.classList.add("hidden"); action[1](); } }, action[0]));
+  clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.add("hidden"), action ? 6000 : 2600);
 }
 let lockY = 0;
 function lockBody(on) {
@@ -131,6 +132,7 @@ function bindStore(store) {
 }
 let rerenderT = null;
 function onData(col) {
+  if (col === "locs") { if (S.map) refreshPins(); familyLive(); return; }
   if (col === "picks" || col === "checkins") { refreshHotelLayer(); refreshCheckins(); if (col === "picks") drawSides(); }
   if (S.tab === "trip") { if (col === "picks" || col === "checkins") renderSheetInner(); return; }
   // re-render data views, but not while someone is typing in a form
@@ -143,9 +145,16 @@ function onData(col) {
 }
 function updateSyncLabel() {
   const el = $("#syncState");
-  if (el) el.textContent = S.store.kind === "cloud" ? "● " + t("syncOn") : "14–18 Jan · " + t("syncOff");
+  if (!el) return;
+  const st = S.store.via === "relay" ? S.store.status : S.store.kind === "cloud" ? "live" : null;
+  el.textContent = !st ? "14–18 Jan · " + t("syncOff")
+    : st === "live" ? "● " + t("syncOn") + (S.store.pending ? ` · ${S.store.pending} to send` : "")
+    : st === "offline" ? "○ Offline · saved, sends when online"
+    : st === "busy" ? "○ Sync busy · retrying" : "○ Connecting family…";
 }
 async function tryCloud() {
+  const fam = localStorage.getItem("famKey");
+  if (fam) { const st = openRelay(fam, S.device); st.onStatus = () => updateSyncLabel(); bindStore(st); await st.ready; return true; }
   const cfg = localStorage.getItem("fbConfig"), code = localStorage.getItem("familyCode");
   if (!cfg || !code) return false;
   try { bindStore(await openCloud(JSON.parse(cfg), code)); return true; }
@@ -265,6 +274,45 @@ function payerBars(m) {
     h("div", { class: "bar" }, h("i", { style: `width:${(v / max * 100).toFixed(0)}%` })))));
 }
 
+// One expense line: tap to change, 🗑 to delete (with Undo).
+function expRow(r) {
+  const cat = CATS.find(c => c[0] === r.cat) || CATS[7];
+  return h("div", { class: "exp tap", onclick: () => expEditSheet(r) }, h("div", { class: "ico", style: `background:${CAT_COL[cat[0]]}22` }, cat[1]),
+    h("div", { class: "mid" }, h("div", null, r.what || t(cat[2])),
+      h("div", { class: "muted" }, `${t("paidBy")} ${r.by || "?"} · ${new Date(r.at).toLocaleString(loc(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${Array.isArray(r.split) && r.split.length ? " · split " + r.split.length : ""}`)),
+    h("div", { class: "amt" }, rupee(+r.amt || 0)),
+    h("button", { class: "btn sm line exp-del", "aria-label": t("delete"), onclick: e => { e.stopPropagation(); deleteExpense(r); } }, "🗑"));
+}
+async function deleteExpense(r) {
+  const { id, _t, _by, _del, ...rest } = r;
+  await S.store.remove("expenses", id);
+  closeSheet();
+  toast(`Deleted ${rupee(+r.amt || 0)}${r.what ? " · " + r.what : ""}`, ["↩︎ Undo", async () => { await S.store.set("expenses", id, rest); toast("✓ Restored"); render(true); }]);
+  render(true);
+}
+function expEditSheet(r) {
+  let cat = r.cat || "other", by = r.by || "";
+  const names = memberNames(); if (by && !names.includes(by)) names.push(by);
+  const amt = h("input", { type: "number", inputmode: "decimal", value: r.amt, class: "amount-in", "aria-label": t("amount") });
+  const what = h("input", { type: "text", value: r.what || "", placeholder: t("what") });
+  const catRow = h("div", { class: "catpick" });
+  const drawCats = () => catRow.replaceChildren(...CATS.map(c => h("button", { class: c[0] === cat ? "on" : "", onclick: e => { e.preventDefault(); cat = c[0]; drawCats(); } }, c[1] + " " + t(c[2]))));
+  const whoRow = h("div", { class: "who" });
+  const drawWho = () => whoRow.replaceChildren(...names.map(n => h("button", { class: n === by ? "on" : "", onclick: e => { e.preventDefault(); by = n; drawWho(); } }, n)));
+  drawCats(); drawWho();
+  sheet(h("div", null,
+    h("div", { class: "title-xl" }, "✏️ Change expense"),
+    h("p", { class: "muted" }, `Added by ${r.author || r.by || "?"} · ${new Date(r.at).toLocaleString(loc(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`),
+    amt, h("div", { style: "height:8px" }), catRow, what,
+    h("div", { class: "field" }, h("span", null, t("whoPaid")), whoRow),
+    h("button", { class: "btn block", style: "margin-top:12px", onclick: async () => {
+      const a = parseFloat(amt.value); if (!(a > 0)) { amt.focus(); return toast(t("amount")); }
+      const { id, _t, _by, _del, ...rest } = r;
+      await S.store.set("expenses", id, { ...rest, amt: a, what: what.value.trim(), cat, by, edited: Date.now(), editor: S.me || "" });
+      closeSheet(); toast("✓ Saved " + rupee(a)); render(true);
+    } }, "✓ Save changes"),
+    h("button", { class: "btn block red", style: "margin-top:10px", onclick: () => deleteExpense(r) }, "🗑 Delete this expense")));
+}
 function expenseForm(compact) {
   let cat = "fuel", by = S.me || "";
   const names = memberNames();
@@ -322,7 +370,7 @@ const BASES = [
 ];
 let baseIdx = +(localStorage.getItem("base2") || 0) % BASES.length;
 const curOpt = () => OPTS.find(o => o.id === (window.ROUTE_OPT || "A")) || OPTS[0] || {};
-const PAGES = { plan: "🗓️ Day-by-day plan", choose: "🔀 Change trip", stops: "➕ Add stops" };
+const PAGES = { plan: "🗓️ Day-by-day plan", choose: "🔀 Change trip", stops: "➕ Add stops", family: "👪 Family" };
 
 // Colour key rows: the route key, or the trip colours while comparing trips.
 function legendRows() {
@@ -348,12 +396,14 @@ function viewTrip() {
   wrap.append(h("div", { class: "legend" + (localStorage.getItem("legend2") === "0" ? " closed" : ""), onclick: e => { const el = e.currentTarget; el.classList.toggle("closed"); localStorage.setItem("legend2", el.classList.contains("closed") ? "0" : "1"); } },
     h("b", { class: "lg-h" }, "Colour key"), h("div", { class: "lg-body" }, legendRows())));
   wrap.append(h("div", { class: "map-fab" },
+    h("button", { title: "Family", "aria-label": "Family on map", onclick: () => openPage("family") }, "👪"),
     h("button", { title: t("myLoc"), "aria-label": t("myLoc"), onclick: locateMe }, "📍"),
     h("button", { title: "Show / hide", "aria-label": "Show or hide things on the map", onclick: layersSheet }, "🧩"),
     h("button", { title: t("layers"), "aria-label": t("layers"), onclick: cycleBase }, "🗺️"),
     h("button", { title: t("findNear"), "aria-label": t("findNear"), onclick: nearSheet }, "🔎"),
     h("button", { title: t("checkIn"), "aria-label": t("checkIn"), onclick: checkInSheet }, "✅")));
   const o = curOpt(), st = sideTotals();
+  wrap.append(h("div", { id: "peek", class: "peek-card hidden" }));
   wrap.append(h("div", { class: "trip-bar" },
     h("button", { class: "tb-main", onclick: () => openPage("plan") },
       h("div", { class: "tc-badge", style: `background:${o.color}` }, o.id),
@@ -404,6 +454,7 @@ function viewTripPage() {
     h("button", { class: "btn block line", style: "margin-bottom:14px", onclick: () => { backToMap({ compare: true }); } }, "🗺️ See all 4 trips on the map"),
     optionsList());
   if (p === "stops") return h("div", null, head, stopsPage());
+  if (p === "family") return h("div", null, head, familyPage());
   return h("div", null, head);
 }
 
@@ -468,7 +519,7 @@ function cycleBase() {
 // Pin and label pictures are drawn once on a canvas and handed to the map's graphics chip.
 const DPR = Math.min(3, Math.max(2, window.devicePixelRatio || 2));
 const PIN_STYLE = { temples: ["#E8650A", "#fff"], home: ["#1F1A17", "#fff"], photo: ["#fff", "#C9971C"], food: ["#2E7D32", "#fff"], fuel: ["#1565C0", "#fff"], parking: ["#455A64", "#fff"], extra: ["#C9971C", "#fff"],
-  hazards: ["#D32F2F", "#FFF4F2"], tolls: ["#5B3FD1", "#fff"], ghats: ["#6D3B16", "#FFF6EC"], hotels: ["#E8650A", "#fff"], hotelOn: ["#C9971C", "#F6DFA0"], side: ["#fff", "#2E7D32"], checkins: ["#fff", "#2E7D32"], me: ["#fff", "#1976D2"] };
+  hazards: ["#D32F2F", "#FFF4F2"], tolls: ["#5B3FD1", "#fff"], ghats: ["#6D3B16", "#FFF6EC"], hotels: ["#E8650A", "#fff"], hotelOn: ["#C9971C", "#F6DFA0"], family: ["#fff", "#0F766E"], side: ["#fff", "#2E7D32"], checkins: ["#fff", "#2E7D32"], me: ["#fff", "#1976D2"] };
 function pinImage(map, key, text, cat, size) {
   if (map.hasImage(key)) return key;
   const [border, bg] = PIN_STYLE[cat] || PIN_STYLE.temples;
@@ -482,7 +533,7 @@ function pinImage(map, key, text, cat, size) {
   x.fillStyle = bg; x.strokeStyle = border; x.lineWidth = size > 26 ? 2.5 : 2;
   x.beginPath(); if (wide) x.roundRect(1, 1, w - 2, hgt - 2, 7); else x.arc(w / 2, hgt / 2, size / 2 - 1.5, 0, Math.PI * 2);
   x.fill(); x.shadowColor = "transparent"; x.stroke();
-  x.fillStyle = (cat === "photo" || cat === "side" || cat === "checkins" || cat === "me") ? "#fff" : "#1F1A17";
+  x.fillStyle = (cat === "photo" || cat === "side" || cat === "checkins" || cat === "me" || cat === "family") ? "#fff" : "#1F1A17";
   x.textAlign = "center"; x.textBaseline = "middle";
   x.font = `${/\p{Extended_Pictographic}/u.test(text) && !wide ? "" : "800 "}${wide ? size * .42 : text.length > 1 && !/\p{Extended_Pictographic}/u.test(text) ? size * .4 : size * .5}px -apple-system, "Apple Color Emoji", system-ui, sans-serif`;
   x.fillText(text, w / 2, hgt / 2 + 1);
@@ -514,29 +565,42 @@ let pinFns = new Map();
 // Every pin on the map, with its tap action. Rebuilt when data changes; filtered by zoom and chips.
 function allPins() {
   const P = [];
-  const add = (cat, lat, lng, icon, label, fn, prio, major) => P.push({ cat, lat, lng, icon, label, fn, prio: prio || 5, major });
+  const add = (cat, lat, lng, icon, label, fn, prio, major, peek) => P.push({ cat, lat, lng, icon, label, fn, prio: prio || 5, major, peek });
   add("home", TRIP.home.lat, TRIP.home.lng, "🏠", L(TRIP.home.name).split(",").slice(-2).join(",").trim(), () => sheet(h("div", null, h("div", { class: "title-xl" }, "🏠 " + L(TRIP.home.name)), h("div", { class: "row" }, ext(gdir(TRIP.home.lat, TRIP.home.lng), "🧭 " + t("navigate"), "btn"), ext(gmap(TRIP.home.lat, TRIP.home.lng), "🗺️ Google Maps", "btn line")))), 0, true);
-  TEMPLES.forEach(tp => add("temples", tp.lat, tp.lng, tp.emoji, L(tp.name), () => templeSheet(tp), 0, true));
+  TEMPLES.forEach(tp => add("temples", tp.lat, tp.lng, tp.emoji, L(tp.name), () => templeSheet(tp), 0, true, () => {
+    const d = dayOfPlace(tp.id) || nightOf(tp.id), di = DAYS.findIndex(x => x.date === d), nh = HOTELS.filter(x => x.temple === tp.id).length;
+    return { eyebrow: `🛕 Temple${di > 0 ? ` · Day ${di}, ${fmtDay(d, { weekday: "short", day: "numeric", month: "short" })}` : ""}`, title: L(tp.name), sub: L(tp.place),
+      badges: [nh ? [`🏨 ${nh} hotels`] : null, tp.scams && tp.scams.length ? [`🚨 ${tp.scams.length} scams to know`, "red"] : null].filter(Boolean) }; }));
   PHOTO.forEach(ph => add("photo", ph.lat, ph.lng, String(ph.n), `${ph.n}. ${L(ph.name)}`, () => photoSheet(ph), 4));
   EXTRA_TEMPLES.forEach(x => add("extra", x.lat, x.lng, "🛕", L(x.name), () => extraSheet(x), 7));
   STOPS.forEach(s => { const k = s.type === "fuel" ? "fuel" : s.type === "parking" ? "parking" : "food"; add(k, s.lat, s.lng, typeIcon[s.type] || "📍", L(s.name).split(",")[0], () => stopSheet(s), 6); });
-  CAUTIONS.filter(c => c.kind !== "warn").forEach(c => { const pts = (window.GEOMS || {})["caution-v1-" + c.km + "-" + c.line[0].join()] || c.line, mid = pts[Math.floor(pts.length / 2)]; add("ghats", mid[0], mid[1], c.kind === "hill" ? "⛰️" : "🌫️", cautionTip(c), () => cautionSheet(c), 2); });
+  CAUTIONS.filter(c => c.kind !== "warn").forEach(c => {
+    const pts = (window.GEOMS || {})["caution-v1-" + c.km + "-" + c.line[0].join()] || c.line, mid = pts[Math.floor(pts.length / 2)];
+    add("ghats", mid[0], mid[1], c.kind === "hill" ? "⛰️" : "🌫️", cautionTip(c), () => cautionSheet(c), 2, false, () => { const f = cautionFacts(c); return {
+      eyebrow: c.kind === "hill" ? "⛰️ Ghat / hill section" : "🌫️ Fog area", title: L(c.name).replace(/^[^:]*:\s*/, ""), line: f.line,
+      badges: [[`📏 ${c.km} km`], c.risk ? [`Risk: ${c.risk}`, /High/.test(c.risk) ? "red" : ""] : null, [`🚗 ${c.speed} km/h`], f.road ? [`🛣️ ${f.road}`] : null].filter(Boolean),
+      sub: f.dirs ? "🧭 " + f.dirs : "Not on the trip you picked", nav: pts[0] }; });
+  });
   HAZARDS.forEach(z => {
     const [ic] = HZ[z.kind];
-    if (z.line) { const pts = (window.GEOMS || {})["hz-v1-" + z.line[0].join() + z.kind] || z.line, mid = pts[Math.floor(pts.length / 2)]; add("hazards", mid[0], mid[1], ic, `${L(z.name).split(/[:(]/)[0].trim()} · ${z.km} km`, () => hazardSheet(z), 3); }
+    if (z.line) { const pts = (window.GEOMS || {})["hz-v1-" + z.line[0].join() + z.kind] || z.line, mid = pts[Math.floor(pts.length / 2)]; add("hazards", mid[0], mid[1], ic, `${L(z.name).split(/[:(]/)[0].trim()} · ${z.km} km`, () => hazardSheet(z), 3, false, () => ({ eyebrow: ic + " " + HZ[z.kind][2], title: L(z.name), line: pts, badges: [[`📏 ${z.km} km stretch`]], sub: L(z.t).slice(0, 140), nav: pts[0] })); }
     else add("hazards", z.lat, z.lng, ic, L(z.name).split(/[:(]/)[0].trim(), () => hazardSheet(z), 3);
   });
   TOLLS.forEach(tl => add("tolls", tl.lat, tl.lng, "₹", `${tl.name.split(/[(,]/)[0].trim()} ₹${tl.car_single}`, () => tollSheet(tl), 8));
   const picked = new Set(S.data.picks.filter(p => p.on).map(p => p.id));
-  HOTELS.forEach(ho => { const on = picked.has(ho.id); P.push({ cat: "hotels", style: on ? "hotelOn" : "hotels", lat: ho.lat, lng: ho.lng, icon: `🏨 ${ho.n}${on ? " ★" : ""}`, label: ho.name, fn: () => hotelsSheet(ho.night, ho.id), prio: on ? 3 : 7 }); });
+  HOTELS.forEach(ho => { const on = picked.has(ho.id); P.push({ cat: "hotels", style: on ? "hotelOn" : "hotels", lat: ho.lat, lng: ho.lng, icon: `🏨 ${ho.n}${on ? " ★" : ""}`, label: ho.name, fn: () => hotelsSheet(ho.night, ho.id), prio: on ? 3 : 7,
+    peek: () => ({ eyebrow: `🏨 Option ${ho.n} for ${fmtDay(ho.night, { weekday: "short", day: "numeric", month: "short" })}${on ? " · ★ shortlisted" : ""}`, title: ho.name, sub: [ho.dist, ho.parking ? "Parking: " + L(ho.parking) : ""].filter(Boolean).join(" · "),
+      badges: [ho.price ? [`₹ ${L(ho.price)}`] : null, ho.rating ? [`⭐ ${ho.rating}`] : null].filter(Boolean) }) }); });
   [...S.data.checkins].forEach(r => add("checkins", r.lat, r.lng, "✓", `${r.by || ""} ${new Date(r.at).toLocaleString(loc(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`.trim(), () => sheet(h("div", null, h("h2", null, "✅ " + (r.by || t("checkIn"))), h("p", null, new Date(r.at).toLocaleString(loc())), h("p", null, r.near || ""), r.note ? h("p", null, r.note) : null)), 1));
   sideCatalog().filter(x => x.on).forEach(x => add("side", x.lat, x.lng, "✓", "➕ " + L(x.name).split(/[:(,]/)[0].trim(), () => openPage("stops"), 1, true));
   if (S.me_ll) add("me", S.me_ll[0], S.me_ll[1], "", "", () => {}, 0);
+  familyRows().filter(r => r.id !== S.device && r.fresh).forEach(r => add("family", r.lat, r.lng, r.name.slice(0, 1).toUpperCase(), `${r.name} · ${r.ago}${r.dist != null ? " · " + fmtDist(r.dist) : ""}`, () => findSheet(r.id), 0, true,
+    () => ({ eyebrow: "👪 Family · seen " + r.ago, title: r.name, badges: [r.dist != null ? [`📏 ${fmtDist(r.dist)} away`] : null, r.acc ? [`± ${Math.round(r.acc)} m`] : null].filter(Boolean), sub: "Full details shows an arrow that points to " + r.name })));
   return P;
 }
 function pinWanted(p, z) {
   const f = S.filter, hid = hiddenLayers(), cat = p.cat === "home" ? "temples" : p.cat;
-  if (["temples", "checkins", "side", "me"].includes(cat)) return f === "all" ? !hid.includes(cat) || cat === "me" : true;
+  if (["temples", "checkins", "side", "me", "family"].includes(cat)) return f === "all" ? !hid.includes(cat) || cat === "me" : true;
   if (f !== "all") return cat === f;
   return !hid.includes(cat) && z >= (MINZ[cat] ?? 8);
 }
@@ -546,7 +610,7 @@ function refreshPins() {
   pinFns = new Map(); const pins = [], labels = [];
   allPins().forEach((p, i) => {
     if (!pinWanted(p, z)) return;
-    const id = i + 1; pinFns.set(id, p.fn);
+    const id = i + 1; pinFns.set(id, p);
     const big = p.major || p.cat === "home", size = p.cat === "me" ? 18 : big ? 34 : 24;
     const icon = pinImage(map, `P|${p.style || p.cat}|${p.icon}|${size}`, p.icon, p.style || p.cat, size);
     pins.push({ type: "Feature", id, properties: { id, icon, prio: p.prio }, geometry: { type: "Point", coordinates: [p.lng, p.lat] } });
@@ -556,7 +620,7 @@ function refreshPins() {
     if (showName) labels.push({ type: "Feature", id, properties: { id, icon: labelImage(map, p.label, p.major ? "major" : "minor"), prio: p.prio, side: left ? 1 : 0, ofs: big ? 19 : 14 }, geometry: { type: "Point", coordinates: [p.lng, p.lat] } });
   });
   if (names && z >= MINZ.leg && !S.compare && !hiddenLayers().includes("route")) (S.legTips || []).forEach(lt => {
-    const id = 10000 + lt.i; pinFns.set(id, lt.fn);
+    const id = 10000 + lt.i; pinFns.set(id, { fn: lt.fn, direct: true });
     labels.push({ type: "Feature", id, properties: { id, icon: labelImage(map, lt.text, lt.back ? "leg-back" : "leg-go"), prio: 1, ofs: 0, center: 1 }, geometry: { type: "Point", coordinates: lt.at } });
   });
   map.getSource("pins").setData({ type: "FeatureCollection", features: pins });
@@ -577,7 +641,7 @@ function refreshRouteVis() {
   map.setLayoutProperty("opts", "visibility", S.compare ? "visible" : "none");
 }
 const LAYER_LIST = [["temples", "🛕", "Temples & home"], ["route", "🛣️", "Route lines"], ["hotels", "🏨", "Hotels (zoom in)"], ["photo", "📸", "Photo spots"], ["food", "🍽️", "Food stops"], ["fuel", "⛽", "Petrol stops"],
-  ["parking", "🅿️", "Parking"], ["hazards", "💥", "Accident & traffic spots"], ["ghats", "⛰️", "Hills & fog"], ["tolls", "₹", "Tolls"], ["extra", "🛕", "Other temples"], ["checkins", "✅", "Check-ins"], ["side", "➕", "Your added stops"], ["names", "🏷️", "Place names"]];
+  ["parking", "🅿️", "Parking"], ["hazards", "💥", "Accident & traffic spots"], ["ghats", "⛰️", "Hills & fog"], ["tolls", "₹", "Tolls"], ["extra", "🛕", "Other temples"], ["checkins", "✅", "Check-ins"], ["side", "➕", "Your added stops"], ["family", "👪", "Family members"], ["names", "🏷️", "Place names"]];
 function hiddenLayers() { try { return JSON.parse(localStorage.getItem("hideLayers") || "null") || ["parking", "tolls", "extra"]; } catch (e) { return []; } }
 function layersSheet() {
   const set = hid => { localStorage.setItem("hideLayers", JSON.stringify(hid)); if (S.filter !== "all") setFilter("all"); else applyFilter(); };
@@ -662,7 +726,8 @@ async function initMap() {
   map.on("load", async () => {
     if (S.map !== map) return;
     const empty = { type: "FeatureCollection", features: [] };
-    ["route", "opts", "extra-lines", "pins", "labels"].forEach(id => map.addSource(id, { type: "geojson", data: empty, tolerance: .45 }));
+    ["route", "opts", "extra-lines", "pins", "labels", "hl"].forEach(id => map.addSource(id, { type: "geojson", data: empty, tolerance: .45 }));
+    map.addLayer({ id: "hl-line", type: "line", source: "hl", filter: ["==", ["geometry-type"], "LineString"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#FFD400", "line-opacity": .75, "line-width": ["interpolate", ["linear"], ["zoom"], 5, 12, 10, 20, 14, 30] } });
     const dirCol = ["match", ["get", "dir"], "back", ROUTE_COL.back, ROUTE_COL.go];
     map.addLayer({ id: "opts", type: "line", source: "opts", layout: { "line-join": "round", "line-cap": "round", visibility: "none" }, paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 4, ["*", 4, ["get", "w"]], 10, ["*", 7, ["get", "w"]], 14, ["*", 10, ["get", "w"]]] } });
     map.addLayer({ id: "rt-go-shared", type: "line", source: "route", filter: ["==", ["get", "kind"], "shared"], layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": ROUTE_COL.go, "line-width": routeWidth(2.1) } });
@@ -672,6 +737,7 @@ async function initMap() {
         paint: { "line-color": dirCol, "line-width": routeWidth(k === "city" ? .5 : 1), ...(k === "two" ? { "line-dasharray": [2, 1.6] } : k === "hill" ? { "line-dasharray": [0, 1.8] } : {}) } });
     }
     map.addLayer({ id: "extra-lines", type: "line", source: "extra-lines", layout: { "line-cap": "round" }, paint: { "line-color": "#2E7D32", "line-width": 3.5, "line-dasharray": [1, 2] } });
+    map.addLayer({ id: "hl-dot", type: "circle", source: "hl", filter: ["==", ["geometry-type"], "Point"], paint: { "circle-radius": 26, "circle-color": "rgba(255,212,0,.35)", "circle-stroke-color": "#FFB300", "circle-stroke-width": 3 } });
     map.addLayer({ id: "pins", type: "symbol", source: "pins", layout: { "icon-image": ["get", "icon"], "icon-allow-overlap": true, "icon-ignore-placement": false, "symbol-sort-key": ["get", "prio"], "symbol-z-order": "source" } });
     map.addLayer({ id: "labels", type: "symbol", source: "labels", layout: { "icon-image": ["get", "icon"], "icon-anchor": ["case", ["==", ["get", "center"], 1], "center", ["==", ["get", "side"], 1], "right", "left"], "icon-offset": ["case", ["==", ["get", "center"], 1], ["literal", [0, 0]], ["==", ["get", "side"], 1], ["literal", [-19, 0]], ["literal", [19, 0]]], "icon-allow-overlap": false, "icon-padding": 2, "symbol-sort-key": ["get", "prio"] } });
     const feats = await routeFeatures(); if (S.map !== map) return;
@@ -683,18 +749,50 @@ async function initMap() {
   map.on("moveend", () => refreshPins()); // re-place names (left/right of pins) and zoom-based pins
   map.on("click", e => {
     const b = [[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]];
-    const hit = map.queryRenderedFeatures(b, { layers: ["labels", "pins"] })[0];
-    if (hit) { const fn = pinFns.get(hit.properties.id); if (fn) fn(); return; }
+    // several pins under the finger: the most important one wins (temples first)
+    const hits = map.queryRenderedFeatures(b, { layers: ["pins"] }).concat(map.queryRenderedFeatures(b, { layers: ["labels"] })).map(f => pinFns.get(f.properties.id)).filter(Boolean);
+    if (hits.length) { showPeek(hits.reduce((a, c) => (c.prio ?? 5) < (a.prio ?? 5) ? c : a)); return; }
     if (S.compare) { const o = map.queryRenderedFeatures(b, { layers: ["opts"] })[0]; if (o) optionSheet(OPTS.find(x => x.id === o.properties.opt)); return; }
     const r = map.queryRenderedFeatures(b, { layers: ROUTE_LAYERS })[0];
-    if (r) legSheet(LEGS[r.properties.leg], r.properties.leg);
+    if (r) { const i = r.properties.leg, lg = LEGS[i], g = (window.GEOMS || {})["rt7-" + (lg.key || lg.from + "-" + lg.to)];
+      return showPeek({ fn: () => legSheet(lg, i), peek: () => ({ eyebrow: i >= RETURN_FROM ? "↩ Return route" : "➜ Going route", title: `${L(place(lg.from).name).split(",")[0]} → ${L(place(lg.to).name)}`, line: g ? g.segs.flatMap(sg => sg.p) : null,
+        badges: [[`📏 ${lg.km} km`], [`⏱ ~${lg.hrs} h`], [`🚗 ~${Math.round(lg.km / lg.hrs)} km/h`], [`⛽ ${rupee(fuelFor(lg.km).cost)}`]], sub: lg.viaNames ? "via " + L(lg.viaNames) : "" }) }); }
+    closePeek();
   });
+}
+// Small card at the bottom for whatever you tapped; the map highlights it. "Full details" opens the rest.
+function showPeek(pin) {
+  if (pin.direct || !pin.peek && !pin.label) { closePeek(); return pin.fn && pin.fn(); }
+  const pk = pin.peek ? pin.peek() : { eyebrow: { temples: "🛕 Temple", home: "🏠 Home", photo: "📸 Photo spot", food: "🍽️ Food stop", fuel: "⛽ Petrol", parking: "🅿️ Parking", extra: "🛕 Temple off the route", hazards: "💥 Accident / traffic spot", tolls: "₹ Toll", hotels: "🏨 Hotel option", checkins: "✅ Check-in", side: "➕ Your added stop", family: "👪 Family" }[pin.cat] || "", title: pin.label, badges: [], sub: "" };
+  const nav = pk.nav || [pin.lat, pin.lng];
+  const card = $("#peek"); if (!card) return;
+  card.replaceChildren(...[
+    h("button", { class: "pk-x", "aria-label": "Close", onclick: closePeek }, "✕"),
+    h("div", { class: "eyebrow" }, pk.eyebrow || ""),
+    h("b", { class: "pk-title" }, pk.title || ""),
+    pk.badges && pk.badges.length ? h("div", { class: "row", style: "margin:6px 0 2px" }, pk.badges.map(b => badge(b[0], b[1] || "grey"))) : null,
+    pk.sub ? h("div", { class: "muted pk-sub" }, pk.sub) : null,
+    h("div", { class: "pk-btns" },
+      h("button", { class: "btn", onclick: () => pin.fn && pin.fn() }, "Full details ›"),
+      ext(gdir(nav[0], nav[1]), "🧭 Go", "btn line"),
+      pk.line ? h("button", { class: "btn line", onclick: () => fitAll(pk.line) }, "🔍 Fit") : null)].filter(Boolean));
+  card.classList.remove("hidden"); $(".trip-bar") && $(".trip-bar").classList.add("hidden");
+  const m = S.map; if (!m || !m.getSource("hl")) return;
+  m.getSource("hl").setData({ type: "FeatureCollection", features: [
+    pk.line ? { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: pk.line.map(p => [p[1], p[0]]) } } : null,
+    pin.lat != null ? { type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [pin.lng, pin.lat] } } : null].filter(Boolean) });
+  requestAnimationFrame(() => { if (pk.line) fitAll(pk.line); else { const q = m.project([pin.lng, pin.lat]), H = window.innerHeight - card.getBoundingClientRect().height - 80; if (q.y > H || q.y < 120) m.easeTo({ center: [pin.lng, pin.lat], offset: [0, -card.getBoundingClientRect().height / 2], duration: 500 }); } });
+}
+function closePeek() {
+  const card = $("#peek"); if (card) card.classList.add("hidden");
+  $(".trip-bar") && $(".trip-bar").classList.remove("hidden");
+  if (S.map && S.map.getSource("hl")) S.map.getSource("hl").setData({ type: "FeatureCollection", features: [] });
 }
 function fitAll(pts, instant) {
   if (!S.map || !ML) return;
   pts = pts || [[TRIP.home.lat, TRIP.home.lng], ...TEMPLES.map(x => [x.lat, x.lng])];
   const b = new ML.LngLatBounds(); pts.forEach(p => b.extend([p[1], p[0]]));
-  const bar = $(".trip-bar"), legend = document.querySelector(".legend:not(.closed)");
+  const pkc = $("#peek:not(.hidden)"), bar = pkc || $(".trip-bar"), legend = document.querySelector(".legend:not(.closed)");
   S.map.fitBounds(b, { padding: { top: 120, bottom: (bar ? window.innerHeight - bar.getBoundingClientRect().top : 160) + 10, left: legend ? 140 : 24, right: 64 }, maxZoom: 14, duration: instant ? 0 : 600 });
 }
 function focusOn(lat, lng, z) {
@@ -720,6 +818,85 @@ function tripChoiceCard() {
     h("div", { class: "tc-btns" },
       h("button", { class: "btn", onclick: () => { S.tab = "trip"; openPage("choose"); } }, "🔀 Change trip"),
       h("button", { class: "btn line", onclick: () => { S.tab = "trip"; openPage("stops"); } }, "➕ Add stop")));
+}
+// ================= FAMILY ON MAP + FINDER =================
+// While the app is open, each phone shares its GPS position (if that person switched it on).
+// The finder shows distance and an arrow that points to a family member using GPS + the phone's compass.
+const fmtDist = m => m < 1000 ? `${Math.round(m / 5) * 5} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
+const bearing = (a, b) => { const r = Math.PI / 180, y = Math.sin((b[1] - a[1]) * r) * Math.cos(b[0] * r), x = Math.cos(a[0] * r) * Math.sin(b[0] * r) - Math.sin(a[0] * r) * Math.cos(b[0] * r) * Math.cos((b[1] - a[1]) * r); return (Math.atan2(y, x) / r + 360) % 360; };
+const agoTxt = at => { const s = (Date.now() - at) / 1000; return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : "over a day ago"; };
+function familyRows() {
+  return (S.data.locs || []).filter(r => r.lat != null).map(r => ({ ...r, name: r.name || "Family", ago: agoTxt(r.at), fresh: Date.now() - r.at < 6 * 3600e3,
+    dist: S.me_ll && r.id !== S.device ? km(S.me_ll, [r.lat, r.lng]) * 1000 : null })).sort((a, b) => b.at - a.at);
+}
+let geoWatch = null, lastSent = { at: 0, ll: null };
+function startSharing() {
+  if (!navigator.geolocation || geoWatch != null) return;
+  geoWatch = navigator.geolocation.watchPosition(pos => {
+    S.me_ll = [pos.coords.latitude, pos.coords.longitude]; S.me_acc = pos.coords.accuracy;
+    const moved = lastSent.ll ? km(lastSent.ll, S.me_ll) * 1000 : 1e9;
+    if (localStorage.getItem("shareLoc") === "1" && (Date.now() - lastSent.at > 5 * 60000 || (moved > 30 && Date.now() - lastSent.at > 45000))) {
+      lastSent = { at: Date.now(), ll: S.me_ll };
+      S.store.set("locs", S.device, { name: S.me || "Me", lat: +S.me_ll[0].toFixed(6), lng: +S.me_ll[1].toFixed(6), acc: Math.round(pos.coords.accuracy), at: Date.now() }).catch(() => {});
+    }
+    familyLive();
+  }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+}
+function stopSharing() { if (geoWatch != null) navigator.geolocation.clearWatch(geoWatch); geoWatch = null; }
+function familyPage() {
+  const on = localStorage.getItem("shareLoc") === "1";
+  const name = h("input", { type: "text", value: S.me || "", placeholder: "Your name (e.g. Papa)" });
+  const rows = familyRows().filter(r => r.id !== S.device);
+  return h("div", null,
+    h("div", { class: "card" },
+      h("b", null, "📡 Share my location with the family"),
+      h("p", { class: "muted", style: "margin:4px 0 10px" }, "Only while this app is open on your phone (iPhone does not let websites track in the background). Your phone asks for location permission once."),
+      S.me ? null : h("div", { class: "field" }, name),
+      h("button", { class: "btn block " + (on ? "added" : "accent"), onclick: () => {
+        if (!S.me) { const v = name.value.trim(); if (!v) return toast("Type your name first"); S.me = v; localStorage.setItem("me", v); }
+        localStorage.setItem("shareLoc", on ? "0" : "1");
+        if (!on) { lastSent = { at: 0, ll: null }; startSharing(); toast("📡 Sharing while the app is open"); } else { S.store.remove("locs", S.device).catch(() => {}); toast("Stopped sharing"); }
+        render(true);
+      } }, on ? "✓ Sharing · tap to stop" : "📡 Start sharing my location"),
+      S.store.kind !== "cloud" ? h("div", { style: "margin-top:10px" }, h("p", { class: "muted", style: "margin:0 0 8px" }, "⚠️ Family sync is not on yet, so phones can't see each other."), h("button", { class: "btn block line", onclick: settingsSheet }, "👪 Turn on family sync")) : null),
+    h("h2", null, "👪 Family"),
+    rows.length ? rows.map(r => h("div", { class: "tile", style: "grid-template-columns:52px 1fr", onclick: () => findSheet(r.id) },
+      h("div", { class: "tp", style: "width:52px;height:52px;font-size:22px;background:#0F766E;color:#fff;font-weight:800" }, r.name.slice(0, 1).toUpperCase()),
+      h("div", null, h("b", null, r.name), h("div", { class: "muted", "data-fam": r.id }, `${r.dist != null ? fmtDist(r.dist) + " away · " : ""}seen ${r.ago}`),
+        h("div", { class: "row", style: "margin-top:6px" }, h("button", { class: "btn sm", onclick: e => { e.stopPropagation(); findSheet(r.id); } }, "🧭 Find"), h("button", { class: "btn sm line", onclick: e => { e.stopPropagation(); focusOn(r.lat, r.lng, 15); } }, "📍 Map"))))) :
+      h("p", { class: "muted" }, "Nobody is sharing yet. Ask each person to open this page and tap Start sharing."),
+    h("div", { class: "card" }, h("b", null, "🍎 Find My"), h("p", { class: "muted", style: "margin:4px 0 10px" }, "Apple's Find My also shows family on a map, even when this app is closed (turn on Share My Location there once). Its arrow-to-a-person needs iPhone 15 or newer on both phones."),
+      h("a", { class: "btn block line", href: "findmy://" }, "Open Find My")));
+}
+// Big arrow that points to the person: GPS for both phones, the compass for which way you face.
+let findState = null;
+function findSheet(id) {
+  startSharing();
+  const arrow = h("div", { class: "find-arrow north" }, h("div", { class: "fa-needle" }));
+  const dist = h("div", { class: "find-dist" }, "…"), info = h("div", { class: "muted", style: "text-align:center;margin-bottom:10px" }, "");
+  const compassBtn = h("button", { class: "btn block line", onclick: async () => {
+    try { if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) { const r = await DeviceOrientationEvent.requestPermission(); if (r !== "granted") return toast("Compass not allowed"); } } catch (e) { }
+    window.addEventListener("deviceorientation", onHeading, true); compassBtn.remove();
+  } }, "🧭 Turn on compass arrow");
+  findState = { id, arrow, dist, info };
+  const r = familyRows().find(x => x.id === id);
+  sheet(h("div", null, h("div", { class: "eyebrow" }, "👪 Finding"), h("div", { class: "title-xl" }, r ? r.name : "Family"), arrow, dist, info, S.heading == null ? compassBtn : null,
+    h("p", { class: "muted" }, "Hold the phone flat and walk where the arrow points. GPS is good to about 5-10 m outdoors, less inside buildings and crowds."),
+    h("div", { class: "row" }, r ? ext(gdir(r.lat, r.lng) + "&travelmode=walking", "🚶 Walk there in Google Maps", "btn line") : null, h("a", { class: "btn line", href: "findmy://" }, "🍎 Find My"))));
+  familyLive();
+}
+function onHeading(e) { const hd = e.webkitCompassHeading != null ? e.webkitCompassHeading : (e.absolute && e.alpha != null ? 360 - e.alpha : null); if (hd != null) { S.heading = hd; familyLive(); } }
+function familyLive() {
+  if (S.page === "family") document.querySelectorAll("[data-fam]").forEach(el => { const r = familyRows().find(x => x.id === el.dataset.fam); if (r) el.textContent = `${r.dist != null ? fmtDist(r.dist) + " away · " : ""}seen ${r.ago}`; });
+  if (!findState || !findState.arrow.isConnected) return;
+  const r = familyRows().find(x => x.id === findState.id);
+  if (!r) { findState.dist.textContent = "Not sharing"; return; }
+  if (!S.me_ll) { findState.dist.textContent = "Finding you…"; return; }
+  const d = km(S.me_ll, [r.lat, r.lng]) * 1000, b = bearing(S.me_ll, [r.lat, r.lng]);
+  findState.dist.textContent = d < 8 ? "Very close" : fmtDist(d);
+  findState.arrow.style.setProperty("--rot", ((S.heading != null ? b - S.heading : b) + 360) % 360 + "deg");
+  findState.arrow.classList.toggle("north", S.heading == null);
+  findState.info.textContent = `${S.heading == null ? "Arrow is drawn with north at the top until you turn on the compass. " : ""}Their location ${r.ago} · accuracy ± ${Math.round((r.acc || 10) + (S.me_acc || 10))} m`;
 }
 function locateMe() {
   if (!navigator.geolocation) return toast(t("locFail"));
@@ -1091,11 +1268,17 @@ function hazardCard(z) {
       safeUrl(z.src) ? h("a", { class: "badge grey", href: z.src, target: "_blank", rel: "noopener" }, "Source: " + new URL(z.src).hostname) : null));
 }
 function hazardSheet(z) {
+  const a = z.line ? z.line[0] : [z.lat, z.lng], b = z.line ? z.line[z.line.length - 1] : null;
   sheet(h("div", null, hazardCard(z),
-    h("div", { class: "row" }, ext(z.lat ? gmap(z.lat, z.lng) : gmap(z.line[0][0], z.line[0][1]), "🗺️ Google Maps", "btn line"),
+    h("div", { class: "row" }, ext(gmap(a[0], a[1]), z.line ? "🗺️ Start in Google Maps" : "🗺️ Google Maps", "btn line"), b ? ext(gmap(b[0], b[1]), "🏁 End in Google Maps", "btn line") : null,
       h("button", { class: "btn line", onclick: () => { closeSheet(); roadSheet(); } }, "🛣️ " + t("roadGuide"))),
-    h("div", { class: "row" }, ext(gmap(c.line[0][0], c.line[0][1]), "🗺️ Start in Google Maps", "btn line"), ext(gmap(c.line[c.line.length - 1][0], c.line[c.line.length - 1][1]), "🗺️ End in Google Maps", "btn line")),
     h("h3", null, t("speedLimits")), h("div", { class: "card" }, kvTable(SPEED.map(s => [L(s), s.kmh + " km/h"])))));
+}
+function cautionFacts(c) {
+  const k = c.km + "-" + c.line[0].join(), mix = (S.hillRoad || {})[k], dirs = (S.hillDir || {})[k];
+  const tot = mix ? mix.NE + mix.NH + mix.SH + mix.CT + mix["?"] : 0;
+  const road = mix && tot ? (mix.SH / tot > .5 ? "2-lane, undivided" : mix.NE / tot > .5 ? "Expressway" : "4-lane divided") : "";
+  return { k, road, dirs: dirs && dirs.size ? [...dirs].join(" · ") : "", line: (window.GEOMS || {})["caution-v1-" + k] || c.line };
 }
 function cautionSheet(c) {
   const k = c.km + "-" + c.line[0].join(), mix = (S.hillRoad || {})[k], dirs = (S.hillDir || {})[k];
@@ -1335,6 +1518,9 @@ function viewToday() {
     h("div", { class: "row" }, h("div", null, h("div", { class: "eyebrow" }, t("totalSpent")), h("div", { class: "big-total" }, rupee(m.total))), h("span", { class: "spacer" }), h("span", { class: "muted" }, `${m.rows.length} ›`)),
     Object.keys(m.byPayer).length ? payerBars(m) : null, syncNote()));
   wrap.append(expenseForm(true));
+  const recent = [...S.data.expenses].sort((a, b) => b.at - a.at).slice(0, 3);
+  if (recent.length) wrap.append(h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { style: "margin:0" }, "🧾 Just added"), h("span", { class: "spacer" }), h("button", { class: "btn sm line", onclick: () => go("money") }, "All ›")),
+    h("p", { class: "muted", style: "margin:4px 0" }, "Added by mistake? Tap it to change, or 🗑 to delete."), recent.map(expRow)));
 
   wrap.append(h("div", { class: "card" }, h("h2", null, "🔎 " + t("findNear")), nearGrid()));
   if (day) wrap.append(h("div", { class: "card" }, h("h2", null, "🗓️ " + L(day.title)), timeline(day, now),
@@ -1469,13 +1655,8 @@ function viewMoney() {
         sel("cat", CATS.filter(c => m.byCat[c[0]]).map(c => [c[0], c[1] + " " + t(c[2])]), "🏷️ All types"),
         sel("day", days.map(d => [d, fmtDay(d, { day: "numeric", month: "short" })]), "🗓️ All days")),
       (f.by || f.cat || f.day) ? h("div", { class: "row", style: "margin-bottom:6px" }, h("b", null, `${shown.length} shown · ${rupee(shownTotal)}`), h("span", { class: "spacer" }), h("button", { class: "btn sm line", onclick: () => { S.mf = { by: "", cat: "", day: "" }; render(true); } }, "Clear")) : null,
-      shown.length ? shown.map(r => {
-        const cat = CATS.find(c => c[0] === r.cat) || CATS[7];
-        return h("div", { class: "exp" }, h("div", { class: "ico", style: `background:${CAT_COL[cat[0]]}22` }, cat[1]),
-          h("div", { class: "mid" }, h("div", null, r.what || t(cat[2])),
-            h("div", { class: "muted" }, `${t("paidBy")} ${r.by || "?"} · ${new Date(r.at).toLocaleString(loc(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${Array.isArray(r.split) && r.split.length ? " · split " + r.split.length : ""}`)),
-          h("div", { class: "amt" }, rupee(+r.amt || 0)), delBtn(() => S.store.remove("expenses", r.id)));
-      }) : h("p", { class: "muted" }, t("noExpenses"))),
+      shown.length ? h("p", { class: "muted", style: "margin:0 0 4px;font-size:12.5px" }, "Tap an expense to change it or delete it.") : null,
+      shown.length ? shown.map(expRow) : h("p", { class: "muted" }, t("noExpenses"))),
     h("div", { class: "card" }, h("h2", null, "💰 " + t("planned")),
       kvTable([...TRIP.budget.map(b => [L(b), `${rupee(b.lo)} – ${rupee(b.hi)}`]), [h("b", null, t("total")), `${rupee(plannedLo)} – ${rupee(plannedHi)}`]])));
 }
@@ -1597,10 +1778,7 @@ service cloud.firestore {
   }
 }`;
 function settingsSheet() {
-  const name = h("input", { type: "text", value: S.me, placeholder: t("yourName") });
-  const cfgTa = h("textarea", { placeholder: "const firebaseConfig = { apiKey: ..., projectId: ... }" });
-  const code = h("input", { type: "text", value: localStorage.getItem("familyCode") || randomCode() });
-  const connected = S.store.kind === "cloud";
+  const name = h("input", { type: "text", id: "setName", value: S.me, placeholder: "Your name (e.g. Papa)" });
   sheet(h("div", null,
     h("div", { class: "title-xl" }, "⚙︎ " + t("settings")),
     h("div", { class: "card" },
@@ -1608,67 +1786,85 @@ function settingsSheet() {
       h("div", { class: "row" },
         h("button", { class: "btn", onclick: async () => { S.me = name.value.trim(); localStorage.setItem("me", S.me); if (S.me) await S.store.set("members", S.device, { name: S.me, at: Date.now() }); toast("✓"); render(true); } }, t("save")),
         h("button", { class: "btn line", onclick: () => { toggleLang(); settingsSheet(); } }, t("language") + ": " + (S.lang === "en" ? "English" : "ગુજરાતી")))),
-    h("div", { class: "card" },
-      h("h2", null, "🔄 " + t("syncTitle") + " · " + (connected ? t("syncOn") : t("syncOff"))),
-      connected ? h("div", null,
-        h("p", { class: "muted" }, t("familyCode") + ": " + localStorage.getItem("familyCode")),
-        h("div", { class: "row" },
-          h("button", { class: "btn gold", onclick: shareInvite }, "📨 " + t("invite")),
-          h("button", { class: "btn line", onclick: () => { localStorage.removeItem("fbConfig"); localStorage.removeItem("familyCode"); bindStore(local); settingsSheet(); render(true); } }, t("disconnect"))))
-      : h("div", null,
-        h("p", null, t("syncHelp")),
-        h("details", null, h("summary", null, h("b", null, t("setupGuide"))),
-          h("ol", { class: "clean" },
-            h("li", null, "Open console.firebase.google.com and sign in with any Google account. Tap 'Create a project', name it 'yatra', turn Google Analytics off."),
-            h("li", null, "Build → Authentication → Get started → Sign-in method → enable 'Anonymous'."),
-            h("li", null, "Build → Firestore Database → Create database → location asia-south1 (Mumbai) → production mode."),
-            h("li", null, "Firestore → Rules → replace everything with the rules below → Publish."),
-            h("li", null, "Project settings (⚙︎) → Your apps → Web (</>) → register app 'yatra' (no hosting). Copy the firebaseConfig block and paste it here."),
-            h("li", null, "Tap Connect, then 'Share invite link' and send it to the family on WhatsApp.")),
-          h("code", { class: "block" }, RULES),
-          h("button", { class: "btn sm line", style: "margin-top:6px", onclick: async () => { try { await navigator.clipboard.writeText(RULES); toast("Rules copied"); } catch (e) { /* ignore */ } } }, "Copy rules")),
-        h("label", { class: "field" }, h("span", null, t("firebaseConfig")), cfgTa),
-        h("label", { class: "field" }, h("span", null, t("familyCode")), code),
-        h("button", { class: "btn block", onclick: async () => {
-          const cfg = parseConfig(cfgTa.value);
-          if (!cfg) return toast("Config not recognised. Paste the whole firebaseConfig block.");
-          if (code.value.trim().length < 16) return toast("Family code too short");
-          localStorage.setItem("fbConfig", JSON.stringify(cfg)); localStorage.setItem("familyCode", code.value.trim());
-          const before = await local.dumpAll();
-          if (await tryCloud()) {
-            for (const [col, rows] of Object.entries(before)) for (const r of rows) { const { id, ...rest } = r; await S.store.set(col, id, rest).catch(() => {}); }
-            toast("✓ " + t("syncOn")); settingsSheet(); render(true);
-          }
-        } }, t("connect")))),
+    syncCard(),
     h("p", { class: "muted" }, "Install: in Safari tap Share → 'Add to Home Screen'. It then opens full screen, and the plan and temple pages work offline.")));
 }
-async function shareInvite() {
-  const url = location.origin + location.pathname + "#join=" + b64e({ c: JSON.parse(localStorage.getItem("fbConfig")), f: localStorage.getItem("familyCode") });
-  const text = "Join our family yatra app 🚩";
-  if (navigator.share) { try { await navigator.share({ title: text, text, url }); } catch (e) { /* cancelled */ } }
-  else { try { await navigator.clipboard.writeText(url); toast("Invite link copied"); } catch (e) { toast(url); } }
+// Family sync: one tap creates the family; a link sent once on WhatsApp lets the others join.
+function inviteUrl() { return location.origin + location.pathname + "#fam=" + localStorage.getItem("famKey"); }
+function syncCard() {
+  const on = !!localStorage.getItem("famKey");
+  if (!on) return h("div", { class: "card" },
+    h("h2", null, "🔄 " + t("syncTitle") + " · " + t("syncOff")),
+    h("p", null, "Share expenses, journal, packing list, added stops and family locations across all 4 phones. No account, no setup."),
+    h("ol", { class: "clean" },
+      h("li", null, "One person taps Create family below."),
+      h("li", null, "Send the join link once on WhatsApp."),
+      h("li", null, "Each person opens the link in Safari and types their name. Done.")),
+    h("button", { class: "btn block accent", onclick: createFamily }, "👪 Create family"));
+  return h("div", { class: "card" },
+    h("h2", null, "🔄 " + t("syncTitle") + " · " + t("syncOn")),
+    h("p", { class: "muted" }, "Everything you add syncs to the family by itself within seconds. Nothing to send each time. If there is no network, it is saved on the phone and sent later."),
+    h("button", { class: "btn block gold", onclick: shareInvite }, "📨 Send join link (WhatsApp)"),
+    h("button", { class: "btn block line", style: "margin-top:8px", onclick: async () => { await shareInvite(true); } }, "📋 Copy join link"),
+    h("p", { class: "muted", style: "margin:10px 0 0;font-size:12.5px" }, "🔒 Data is locked with a key that exists only inside this link, so keep the link inside the family group. It passes through a free relay (ntfy.sh) that only sees scrambled text."),
+    h("details", { style: "margin-top:8px" }, h("summary", { class: "muted" }, "Leave family on this phone"),
+      h("button", { class: "btn sm line", style: "margin-top:6px", onclick: () => {
+        localStorage.removeItem("famKey"); bindStore(local); toast("This phone left the family. Its own copy stays."); settingsSheet(); render(true);
+      } }, "Leave family")));
+}
+async function createFamily() {
+  if (!S.me) {
+    const v = ($("#setName") || {}).value || ""; if (!v.trim()) { $("#setName") && $("#setName").focus(); return toast("Type your name at the top first"); } S.me = v.trim(); localStorage.setItem("me", S.me);
+  }
+  localStorage.setItem("famKey", newFamilySecret());
+  localStorage.removeItem("syncSnap"); localStorage.removeItem("syncLast"); localStorage.removeItem("syncSeen");
+  await tryCloud();
+  // Existing rows on this phone have no time stamp yet: give them one so they travel to the family.
+  for (const col of Object.keys(S.data)) for (const r of S.data[col]) { const { id, ...rest } = r; await S.store.set(col, id, rest).catch(() => {}); }
+  toast("✓ Family created. Now send the join link."); settingsSheet(); render(true);
+}
+async function shareInvite(copy) {
+  const url = inviteUrl(), text = "🚩 Join our Darshan Yatra 2027 app. Open this link in Safari on your iPhone:";
+  if (copy !== true) {
+    if (navigator.share) { try { await navigator.share({ title: "Darshan Yatra 2027", text, url }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
+    location.href = "https://wa.me/?text=" + encodeURIComponent(text + "\n" + url); return;
+  }
+  try { await navigator.clipboard.writeText(url); toast("Join link copied"); } catch (e) { toast(url); }
 }
 function handleJoin() {
-  const mm = location.hash.match(/#join=([\w-]+)/);
+  const mm = location.hash.match(/#fam=([\w-]{16,})/);
   if (!mm) return;
-  let inv; try { inv = b64d(mm[1]); } catch (e) { return; }
   history.replaceState(null, "", location.pathname);
-  if (!inv || !inv.c || !inv.f) return;
-  const name = h("input", { type: "text", value: S.me, placeholder: t("yourName") });
+  if (localStorage.getItem("famKey") === mm[1]) { toast("✓ Already in the family"); return; }
+  const name = h("input", { type: "text", value: S.me, placeholder: "Your name (e.g. Mummy)" });
   sheet(h("div", null, h("div", { class: "title-xl" }, "🚩 " + t("joinTitle")),
+    h("p", { class: "muted" }, "Type your name so the family knows who added what."),
     h("label", { class: "field" }, h("span", null, t("yourName")), name),
-    h("button", { class: "btn block", onclick: async () => {
-      if (!name.value.trim()) return toast(t("yourName"));
+    h("button", { class: "btn block accent", onclick: async () => {
+      if (!name.value.trim()) return toast("Type your name first");
       S.me = name.value.trim(); localStorage.setItem("me", S.me);
-      localStorage.setItem("fbConfig", JSON.stringify(inv.c)); localStorage.setItem("familyCode", inv.f);
-      if (await tryCloud()) { toast("✓ " + t("syncOn")); closeSheet(); render(); }
+      localStorage.setItem("famKey", mm[1]);
+      localStorage.removeItem("syncSnap"); localStorage.removeItem("syncLast"); localStorage.removeItem("syncSeen");
+      await tryCloud();
+      for (const col of Object.keys(S.data)) for (const r of S.data[col]) { const { id, ...rest } = r; await S.store.set(col, id, rest).catch(() => {}); }
+      S.store.hello(); // ask the family's phones for everything they have
+      toast("✓ Joined. Family data arrives in a few seconds."); closeSheet(); render();
     } }, t("joinBtn"))));
 }
+// Native iPhone app hook: it can hand us a position (with battery) and we share it like any other.
+window.yatraNativeLoc = p => {
+  if (!p || p.lat == null || localStorage.getItem("shareLoc") !== "1") return;
+  S.me_ll = [p.lat, p.lng];
+  S.store.set("locs", S.device, { name: S.me || "Me", lat: +(+p.lat).toFixed(6), lng: +(+p.lng).toFixed(6), acc: Math.round(p.acc || 0), at: Date.now(), ...(p.battery != null ? { battery: p.battery } : {}), ...(p.mode ? { mode: p.mode } : {}) }).catch(() => {});
+  familyLive();
+};
 
 // ---------- boot ----------
 document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("click", () => go(b.dataset.tab, { page: null, compare: false })));
 $("#langBtn").addEventListener("click", toggleLang);
 $("#sosBtn").addEventListener("click", sosSheet);
+// Native iPhone app (WKWebView shell) adds a precise "Find family" screen; the web app shows the button only there.
+if (window.YatraNative) { const fb = $("#findBtn"); fb.classList.remove("hidden"); fb.addEventListener("click", () => { try { window.webkit.messageHandlers.yatra.postMessage({ action: "findFamily" }); } catch (e) { openPage("family"); } }); }
 $("#syncState").parentElement.addEventListener("click", settingsSheet);
 $("#sheetClose").addEventListener("click", closeSheet);
 $("#sheet").addEventListener("click", e => { if (e.target.id === "sheet") closeSheet(); });
@@ -1677,6 +1873,8 @@ render();
 { const sw = sessionStorage.getItem("switched"); if (sw) { sessionStorage.removeItem("switched"); setTimeout(() => toast(`✓ Now on Trip ${sw}: ${curOpt().name || ""}`), 300); } }
 tryCloud();
 handleJoin();
+if (localStorage.getItem("shareLoc") === "1") startSharing();
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopSharing(); else if (localStorage.getItem("shareLoc") === "1") startSharing(); });
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => { r.update(); document.addEventListener("visibilitychange", () => { if (!document.hidden) r.update(); }); }).catch(() => {});
   let reloaded = !navigator.serviceWorker.controller; // first visit: no reload needed
