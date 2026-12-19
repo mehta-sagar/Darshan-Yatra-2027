@@ -454,18 +454,17 @@ function timeline(day, now) {
 
 // ----- map -----
 const BASES = [
-  ["Street", "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", { subdomains: "abcd", maxZoom: 20, attribution: "© OpenStreetMap © CARTO" }],
-  ["OSM", "https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }],
+  ["Street", "https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap contributors" }],
   ["Terrain", "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", { subdomains: "abc", maxZoom: 17, attribution: "© OpenTopoMap (CC-BY-SA)" }],
   ["Satellite", "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "© Esri" }]
 ];
-let baseIdx = +(localStorage.getItem("base") || 0) % BASES.length, baseLayer = null;
+let baseIdx = +(localStorage.getItem("base2") || 0) % BASES.length, baseLayer = null;
 function setBase(i) {
   if (!S.map) return;
   if (baseLayer) S.map.removeLayer(baseLayer);
   const b = BASES[i];
   baseLayer = window.L.tileLayer(b[1], b[2]).addTo(S.map);
-  baseIdx = i; localStorage.setItem("base", i);
+  baseIdx = i; localStorage.setItem("base2", i);
 }
 function cycleBase() { setBase((baseIdx + 1) % BASES.length); toast("🗺️ " + BASES[baseIdx][0]); }
 const pinIcon = (html, cls) => window.L.divIcon({ className: "", html: `<div class="pin ${cls || ""}" style="transform:translate(-50%,-50%)">${html}</div>`, iconSize: [0, 0], popupAnchor: [0, -18] });
