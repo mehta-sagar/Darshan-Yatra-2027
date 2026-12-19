@@ -243,3 +243,14 @@ body.lock { overflow: hidden; position: fixed; width: 100%; }
 .map-fab button { width: 42px; height: 42px; font-size: 18px; }
 .legend .lg-body { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
 .legend.closed .lg-body { display: none; }
+/* Colour key: sections, pins, scroll if long */
+.legend { max-height: calc(100vh - var(--safe-t) - 112px - 46vh); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.legend em { font-style: normal; font-size: 9px; text-transform: uppercase; letter-spacing: .04em; color: #7A6F66; margin-top: 4px; }
+.legend .lg-pin { width: 16px; text-align: center; font-size: 11px; }
+.legend .lg-close { margin-top: 6px; border: 0; border-radius: 999px; background: var(--ink); color: #fff; font-weight: 800; font-size: 11px; padding: 6px 8px; }
+.leaflet-tooltip.ghat-tip { font-size: 10px; padding: 1px 5px; }
+.legend .lg-pat { display: inline-flex; width: 30px; }
+.pin.ghat { border-color: #6D3B16; background: #FFF6EC; }
+.legend { max-width: 128px; font-size: 10.5px; gap: 1px; }
+.legend span { gap: 5px; line-height: 1.25; }
+.legend .lg-pat { width: 26px; }

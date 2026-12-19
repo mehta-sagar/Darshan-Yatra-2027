@@ -58,8 +58,14 @@
   const R = window.RESEARCH; if (!R) return;
   const W = window, rd = R.road;
   const kmOf = s => +(String(s).match(/\d+/) || [0])[0];
+  // Risk notes per hill section (same order as the research file). Judgement from the sources listed with each section.
+  const HILL_RISK = [
+    { risk: "Medium-High", safe: "60-70 (40 in diversions)", why: ["Long climbs where heavy trucks crawl uphill: overtake only on clear straight stretches", "Diversions where the road widening was unfinished", "Accident blackspot belt at Kherwara, Khandi Obri and Rishabhdev"] },
+    { risk: "Medium", safe: "40-50", why: ["Curves and the Chirwa tunnel: headlights on, no overtaking inside", "Cattle on the road and slow trucks"] },
+    { risk: "High", safe: "50-60", why: ["Long descents: use a lower gear and don't ride the brakes", "A trailer overturned and caught fire at Bhim on 24 Nov 2026", "Heavy truck traffic"] }
+  ];
   W.CAUTIONS = [
-    ...rd.ghats_hilly.map(g => ({ kind: "hill", km: kmOf(g.km), speed: "40-60", line: [g.start, g.end], name: { en: g.name }, t: { en: `${g.grade} When: ${g.when}.` }, src: g.src })),
+    ...rd.ghats_hilly.map((g, i) => ({ kind: "hill", km: kmOf(g.km), speed: (HILL_RISK[i] || {}).safe || "40-60", line: [g.start, g.end], name: { en: g.name }, t: { en: `${g.grade} When: ${g.when}.` }, src: g.src, grade: g.grade, when: g.when, ...(HILL_RISK[i] || {}) })),
     ...W.CAUTIONS.filter(c => c.kind === "fog").map(c => ({ ...c, t: { en: rd.fog[0].advice + " Evidence: " + rd.fog[0].evidence } }))
   ];
   rd.blackspots.filter(b => b.lat && !/^No/.test(b.on_route || "")).forEach(b => {

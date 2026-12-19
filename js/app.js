@@ -3,7 +3,7 @@ import { local, openCloud, parseConfig, newId } from "./store.js";
 const { TRIP, TEMPLES, LEGS, CAUTIONS, STOPS, DAYS, PACKING, SOS, HOTELS, SPEED, PHOTO, EXTRA_TEMPLES, SCAMS, I18N } = window;
 const HAZARDS = window.HAZARDS || [];
 const TOLLS = window.TOLLS || [], TOLL_INFO = window.TOLL_INFO || { all: [] }, ROAD = window.ROAD || null;
-const HZ = { accident: ["💥", "#D32F2F", "Accident-prone"], traffic: ["🚦", "#F57C00", "Heavy traffic / jams"], cattle: ["🐄", "#7A8B2E", "Cattle & village road"], works: ["🚧", "#F9A825", "Road works"] };
+const HZ = { accident: ["💥", "#D32F2F", "Accident-prone"], traffic: ["🚦", "#DB2777", "Heavy traffic / jams"], cattle: ["🐄", "#7A8B2E", "Cattle & village road"], works: ["🚧", "#F9A825", "Road works"] };
 
 // ---------- state ----------
 const OLD_TABS = { map: "trip", plan: "trip", temples: "places", family: "money" };
@@ -308,17 +308,20 @@ let layers = {};
 let hotelLayer = null, checkLayer = null;
 // Colour key rows: the normal route key, or the trip-option colours while comparing options.
 function legendRows() {
-  if (optLayer || S.sheetMode === "options") return (window.ROUTE_OPTIONS || []).map(o => h("span", null, h("i", { style: `background:${o.color};height:6px` }), "Trip " + o.id + (o.id === (window.ROUTE_OPT || "A") ? " ✓" : "")));
-  return [h("span", null, h("i", { style: `background:${ROUTE_COL.go}` }), "Going"),
-    h("span", null, h("i", { style: `background:${ROUTE_COL.back}` }), "Return"),
-    h("span", null, h("i", { style: "background:#555;height:7px;box-shadow:inset 0 3px 0 -2px #fff" }), "Expressway"),
-    h("span", null, h("i", { style: "background:#555" }), "Highway (4-lane)"),
-    h("span", null, h("i", { style: "background:repeating-linear-gradient(90deg,#555 0 5px,transparent 5px 9px);height:3px" }), "State / 2-lane road"),
-    h("span", null, h("i", { style: "background:#6D3B16" }), "Hills"),
-    h("span", null, h("i", { style: "background:#7E8C96" }), "Fog"),
-    h("span", null, h("i", { style: "background:#D32F2F" }), "Accident-prone"),
-    h("span", null, h("i", { style: "background:#F57C00" }), "Traffic"),
-    h("span", null, h("i", { style: "background:#7A8B2E" }), "Cattle")];
+  const row = (style, label) => h("span", null, h("i", { style }), label);
+  const head = txt => h("em", null, txt);
+  const pin = (ic, label) => h("span", null, h("b", { class: "lg-pin" }, ic), label);
+  if (optLayer) return [head("Comparing trips"), ...(window.ROUTE_OPTIONS || []).map(o => row(`background:${o.color};height:6px`, "Trip " + o.id + (o.id === (window.ROUTE_OPT || "A") ? " ✓ yours" : ""))),
+    h("button", { class: "lg-close", onclick: e => { e.stopPropagation(); closeCompare(); } }, "✕ Back to my trip")];
+  const pat = (k, lab) => h("span", null, h("b", { class: "lg-pat", html: `<svg width="26" height="8" viewBox="0 0 26 8"><line x1="3" y1="4" x2="23" y2="4" stroke="#1F1A17" stroke-width="${k === "city" ? 1.6 : 3.5}" stroke-linecap="round" ${k === "two" ? 'stroke-dasharray="6 5"' : k === "hill" ? 'stroke-dasharray="0.1 5.5"' : ""}/></svg>` }), lab);
+  return [
+    row(`background:${ROUTE_COL.go};height:5px`, "Going"),
+    row(`background:${ROUTE_COL.back};height:5px`, "Return"),
+    row(`background:${ROUTE_COL.back};height:5px;box-shadow:0 0 0 2.5px ${ROUTE_COL.go}`, "Both ways"),
+    pat("hw", "4-lane"),
+    pat("two", "2-lane"),
+    pat("hill", "Hill / ghat ⛰️"),
+    pat("city", "Town streets")];
 }
 function refreshLegend() { const b = document.querySelector(".legend .lg-body"); if (b) b.replaceChildren(...legendRows()); }
 function viewTrip() {
@@ -495,15 +498,15 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 function initMap() {
   if (!window.L || !$("#map")) return;
   const map = window.L.map("map", { zoomControl: false, tap: true, attributionControl: true, zoomSnap: 0.25, fadeAnimation: false, markerZoomAnimation: true }).setView([24.5, 73.8], 6);
-  S.map = map; layers = {};
+  S.map = map; window.__map = map; layers = {};
   map.createPane("routes").style.zIndex = 390;
-  map.createPane("ghats").style.zIndex = 395;
+  map.createPane("ghats").style.zIndex = 385; // hills & hazards glow UNDER the route, never cover it
   setBase(baseIdx);
   const g = k => (layers[k] = window.L.layerGroup());
   const add = (k, ll, icon, onTap, z, label, major) => {
     const m = window.L.marker(ll, { icon, zIndexOffset: z || 0, keyboard: false, title: label || "" }).on("click", onTap).addTo(layers[k]);
     if (label) {
-      m.bindTooltip(esc(label), { permanent: true, direction: "right", offset: [14, 0], interactive: true, className: "pin-label" + (major ? " major" : "") });
+      m.bindTooltip(esc(label), { permanent: true, direction: "right", offset: [major ? 20 : 14, 0], interactive: true, className: "pin-label" + (major ? " major" : "") });
       m.on("tooltipopen", e => { const el = e.tooltip.getElement(); if (el && !el._tap) { el._tap = 1; el.addEventListener("click", ev => { ev.stopPropagation(); onTap(); }); } });
     }
     return m;
@@ -520,29 +523,49 @@ function initMap() {
     add(k, [s.lat, s.lng], pinIcon(typeIcon[s.type] || "📍", k + " sm"), () => stopSheet(s), 300, L(s.name).split(",")[0]);
   });
   const colors = { hill: "#6D3B16", warn: "#D32F2F", fog: "#7E8C96" };
-  CAUTIONS.filter(c => c.kind !== "warn").forEach(async c => {
-    const line = window.L.polyline(await roadLine(c.line, "caution-v1-" + c.km + "-" + c.line[0].join()), { pane: "ghats", color: colors[c.kind], weight: 11, opacity: .8, dashArray: c.kind === "fog" ? "2 12" : null, lineCap: "round" });
-    line.bindTooltip(`${c.kind === "hill" ? "⛰️" : c.kind === "fog" ? "🌫️" : "⚠️"} ${c.km} km · ${c.speed} km/h`, { permanent: true, direction: "center", className: "ghat-tip" });
-    line.on("click", () => cautionSheet(c));
-    line.addTo(layers.ghats);
+  // Hills and fog: the route itself changes colour; a single pin marks each section with its details.
+  CAUTIONS.filter(c => c.kind !== "warn").forEach(c => {
+    const pts = (window.GEOMS || {})["caution-v1-" + c.km + "-" + c.line[0].join()] || c.line, mid = pts[Math.floor(pts.length / 2)];
+    c._pl = add("ghats", mid, pinIcon(c.kind === "hill" ? "⛰️" : "🌫️", "ghat sm"), () => cautionSheet(c), 450, cautionTip(c));
   });
   HAZARDS.forEach(async z => {
     const [ic, col] = HZ[z.kind];
     if (z.line) {
-      const pl = window.L.polyline(await roadLine(z.line, "hz-v1-" + z.line[0].join() + z.kind), { pane: "ghats", color: col, weight: 9, opacity: .75, dashArray: z.kind === "cattle" ? "1 10" : "12 8", lineCap: "round" });
-      pl.bindTooltip(`${ic} ${z.km} km`, { permanent: true, direction: "center", className: "ghat-tip" });
-      pl.on("click", () => hazardSheet(z)); pl.addTo(layers.hazards);
+      const pts = (window.GEOMS || {})["hz-v1-" + z.line[0].join() + z.kind] || z.line, mid = pts[Math.floor(pts.length / 2)];
+      add("hazards", mid, pinIcon(ic, "hz sm"), () => hazardSheet(z), 400, `${L(z.name).split(/[:(]/)[0].trim()} · ${z.km} km stretch`);
     } else add("hazards", [z.lat, z.lng], pinIcon(ic, "hz sm"), () => hazardSheet(z), 400, L(z.name).split(/[:(]/)[0].trim());
   });
   TOLLS.forEach(tl => add("tolls", [tl.lat, tl.lng], pinIcon("₹", "toll sm"), () => tollSheet(tl), 200, `${tl.name.split(/[(,]/)[0].trim()} ₹${tl.car_single}`));
   refreshHotelLayer(); refreshCheckins();
   drawRoute(layers.route);
   applyFilter(false);
-  map.on("zoomend", () => { zoomCls(); applyFilter(false); });
+  map.on("zoomend", () => { zoomCls(); applyFilter(false); restyleRoute(); });
+  map.on("moveend", declutterSoon);
   if (S.sheetMode === "options") setTimeout(() => showOptionsOnMap(), 300);
   if (S.focus) { map.setView([S.focus.lat, S.focus.lng], S.focus.z || 13); S.focus = null; }
   else fitAll();
   zoomCls();
+}
+// Hide any name label that would overlap another label, a pin or the buttons on top of the map.
+// Temples are placed first, so they always win.
+let declutterT = 0;
+function declutterSoon() { cancelAnimationFrame(declutterT); declutterT = requestAnimationFrame(() => setTimeout(declutterLabels, 30)); }
+function declutterLabels() {
+  const m = $("#map"); if (!m) return;
+  const hit = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  const pad = r => ({ left: r.left - 3, right: r.right + 3, top: r.top - 2, bottom: r.bottom + 2 });
+  const taken = [...document.querySelectorAll(".map-fab button, .legend, .chips-bar, .topbar, header, .trip-sheet, .tabs")].map(e => e.getBoundingClientRect()).filter(r => r.width);
+  taken.push(...[...m.querySelectorAll(".leaflet-marker-icon .pin")].map(e => { const r = e.getBoundingClientRect(); return { left: r.left + 5, right: r.right - 5, top: r.top + 5, bottom: r.bottom - 5 }; }));
+  const tips = [...m.querySelectorAll(".leaflet-tooltip")];
+  const rank = el => el.classList.contains("major") ? 0 : el.classList.contains("leg-tip") ? 1 : el.classList.contains("pin-label") ? 2 : 3;
+  tips.sort((a, b) => rank(a) - rank(b));
+  tips.forEach(el => el.style.visibility = "");
+  for (const el of tips) {
+    const r = el.getBoundingClientRect();
+    if (!r.width) continue;
+    if (taken.some(t => hit(pad(r), t))) { el.style.visibility = "hidden"; continue; }
+    taken.push(r);
+  }
 }
 function zoomCls() {
   const m = $("#map"); if (!m || !S.map) return;
@@ -580,6 +603,7 @@ function applyFilter(fit) {
   const hid = hiddenLayers();
   const m = $("#map"); if (m) m.classList.toggle("no-names", hid.includes("names"));
   for (const [k, lay] of Object.entries(layers)) { const on = !!want[k] && !(f === "all" && hid.includes(k)); if (on && !map.hasLayer(lay)) lay.addTo(map); if (!on && map.hasLayer(lay)) map.removeLayer(lay); }
+  declutterSoon();
   if (!fit) return;
   const pts = { hotels: HOTELS, photo: PHOTO, food: STOPS.filter(s => s.type === "food" || s.type === "rest"), fuel: STOPS.filter(s => s.type === "fuel"), parking: STOPS.filter(s => s.type === "parking"), extra: EXTRA_TEMPLES, tolls: TOLLS, hazards: HAZARDS.flatMap(z => z.line ? z.line.map(p => ({ lat: p[0], lng: p[1] })) : [z]), ghats: CAUTIONS.flatMap(c => c.line.map(p => ({ lat: p[0], lng: p[1] }))) }[f];
   if (pts && pts.length) { setSheet("small"); setTimeout(() => fitAll(pts.map(p => [p.lat, p.lng])), 280); }
@@ -625,6 +649,7 @@ function refreshCheckins() {
 }
 // Snap a list of points to the real road network (OSRM), cached on the phone.
 async function roadLine(pts, key) {
+  if (window.GEOMS && window.GEOMS[key]) return window.GEOMS[key];
   const c = JSON.parse(localStorage.getItem(key) || "null");
   if (c) return c;
   try {
@@ -658,6 +683,7 @@ function legSheet(lg, i) {
 const legGeomWait = {};
 function legGeom(lg) {
   const key = "rt7-" + (lg.key || lg.from + "-" + lg.to);
+  if (window.GEOMS && window.GEOMS[key]) return Promise.resolve(window.GEOMS[key]);
   const c = JSON.parse(localStorage.getItem(key) || "null");
   if (c) return Promise.resolve(c);
   if (legGeomWait[key]) return legGeomWait[key];
@@ -684,43 +710,108 @@ function legGeom(lg) {
     } catch (e) { return { segs: [{ c: "?", p: pts }], approx: true }; }
   })();
 }
+// Road type = the colour in the middle of the line. Going / return = the colour of its edge.
 const ROAD_STYLE = {
-  NE: { w: 8, casing: 13, dash: null, inner: true },
-  NH: { w: 6, casing: 10, dash: null },
-  SH: { w: 4, casing: 8, dash: "7 7" },
-  "?": { w: 5, casing: 9, dash: "2 10" }
+  NE: { w: 6, casing: 12, dash: null, fill: "#1D4ED8", name: "Expressway" },
+  NH: { w: 5, casing: 11, dash: null, fill: "#16A34A", name: "4-lane highway" },
+  SH: { w: 4, casing: 10, dash: null, fill: "#FACC15", name: "2-lane / state road" },
+  "?": { w: 4, casing: 10, dash: "2 8", fill: "#9CA3AF", name: "Road (unknown)" }
 };
 // One leg = at most 5 drawn shapes (white edge, one line per road type, expressway centre line),
 // instead of 3 shapes for every road piece. Far less for the phone to redraw while zooming.
-function drawLegLine(layer, g, col, onClick, thin) {
-  const k = typeof thin === "number" ? thin : thin ? .6 : 1, by = {};
-  g.segs.forEach(sg => (by[ROAD_STYLE[sg.c] ? sg.c : "NH"] ||= []).push(sg.p));
-  const opt = { pane: "routes", smoothFactor: 2, lineJoin: "round" };
-  const maxCasing = Math.max(...Object.keys(by).map(c => ROAD_STYLE[c].casing));
-  window.L.polyline(g.segs.map(sg => sg.p), { ...opt, color: "#fff", weight: maxCasing * k, opacity: .95, interactive: false }).addTo(layer);
-  for (const [c, parts] of Object.entries(by)) {
-    const st = ROAD_STYLE[c];
-    const pl = window.L.polyline(parts, { ...opt, color: col, weight: st.w * k, opacity: 1, dashArray: st.dash }).addTo(layer);
+// Hills: which points of a route lie on a hill / ghat section (within ~1 km of it).
+function hillLines() {
+  return CAUTIONS.filter(c => c.kind === "hill").map(c => ({ c, pts: (window.GEOMS || {})["caution-v1-" + c.km + "-" + c.line[0].join()] || JSON.parse(localStorage.getItem("caution-v1-" + c.km + "-" + c.line[0].join()) || "null") || c.line }));
+}
+function nearLine(p, pts, maxKm) {
+  const kx = 111.32 * Math.cos(p[0] * Math.PI / 180), ky = 110.57;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const ax = (pts[i][1] - p[1]) * kx, ay = (pts[i][0] - p[0]) * ky, bx = (pts[i + 1][1] - p[1]) * kx, by = (pts[i + 1][0] - p[0]) * ky;
+    const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+    const t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0;
+    const x = ax + t * dx, y = ay + t * dy;
+    if (x * x + y * y < maxKm * maxKm) return true;
+  }
+  return false;
+}
+// Your trip is ONE line laid on the real road (full OSRM detail). Colour = direction only and never
+// changes (orange going, purple return). Pattern = road: solid 4-lane, dashed 2-lane, dotted hill/ghat.
+// Where going and return use the same road, the return line runs inside a wider going line,
+// so you see purple with orange edges: both directions, exactly on the road.
+const DASH = { hw: () => null, two: w => `${w * 2} ${w * 1.6}`, hill: w => `0.1 ${w * 1.7}`, city: () => null };
+const WMUL = { hw: 1, two: 1, hill: 1, city: .5 }; // city / town streets: same colour, thin line
+const routeLines = [];
+const lineW = () => { const z = S.map ? S.map.getZoom() : 7; return z < 7 ? 4 : z < 9 ? 5 : z < 12 ? 6 : z < 14 ? 8 : 10; };
+function restyleRoute() { const w = lineW(); routeLines.forEach(pl => { pl.setStyle({ weight: pl._kind === "shared" ? w * 2.1 : w * WMUL[pl._kind], dashArray: pl._kind === "shared" ? null : DASH[pl._kind](w) }); }); }
+function drawLegLine(layer, g, col, onClick, thin, hills, back, shared) {
+  const opt = { pane: "routes", smoothFactor: 1, lineJoin: "round", lineCap: "round" };
+  const all = g.segs.map(sg => sg.p);
+  if (thin) { // comparing trips: one colour per trip
+    const k = typeof thin === "number" ? thin : .6;
+    const pl = window.L.polyline(all, { ...opt, color: col, weight: 6 * k, opacity: .95 }).addTo(layer);
     if (onClick) pl.on("click", onClick);
-    if (st.inner && !thin) window.L.polyline(parts, { ...opt, color: "#fff", weight: 1.5, opacity: .9, interactive: false }).addTo(layer);
+    return;
+  }
+  // split the leg into runs of: hill / 2-lane / highway
+  const hl = hills || [], runs = { hw: [], two: [], city: [], hill: [] };
+  let cur = null, curK = null;
+  g.segs.forEach(sg => sg.p.forEach((p, i) => {
+    const k = hl.some(x => nearLine(p, x.pts, 1.2)) ? "hill" : sg.c === "SH" ? "two" : sg.c === "CT" ? "city" : "hw";
+    if (k !== curK) { const prev = cur && cur[cur.length - 1]; runs[k].push(cur = prev ? [prev, p] : [p]); curK = k; } else cur.push(p);
+  }));
+  const w = lineW();
+  if (shared) { // wide going band under the stretches the return also uses
+    const sr = []; let c2 = null;
+    g.segs.forEach(sg => sg.p.forEach(p => { if (shared(p)) { if (!c2) sr.push(c2 = []); c2.push(p); } else c2 = null; }));
+    const ps = sr.filter(r => r.length > 1);
+    if (ps.length) { const pl = window.L.polyline(ps, { ...opt, color: col, weight: w * 2.1, opacity: 1 }).addTo(layer); pl._kind = "shared"; routeLines.push(pl); if (onClick) pl.on("click", onClick); }
+  }
+  for (const [k, parts] of Object.entries(runs)) {
+    const ps = parts.filter(r => r.length > 1); if (!ps.length) continue;
+    const pl = window.L.polyline(ps, { ...opt, color: col, weight: w * WMUL[k], opacity: 1, dashArray: DASH[k](w) }).addTo(layer);
+    pl._kind = k; routeLines.push(pl);
+    if (onClick) pl.on("click", onClick);
   }
 }
 async function drawRoute(layer) {
+  const hills = hillLines(); S.hillDir = {}; S.hillRoad = {}; routeLines.length = 0;
+  const geoms = await Promise.all(LEGS.map(legGeom));
+  if (!S.map) return;
+  // grid of every ~100 m of the return route, to find road the going route shares with it
+  const cell = p => Math.round(p[0] / .0012) + ":" + Math.round(p[1] / .0012), grid = new Set();
+  geoms.forEach((g, i) => { if (i < RETURN_FROM) return; g.segs.forEach(sg => sg.p.forEach((p, j) => {
+    const q = sg.p[j - 1] || p, n = Math.max(1, Math.ceil(km(q, p) / .1));
+    for (let t = 0; t <= n; t++) grid.add(cell([q[0] + (p[0] - q[0]) * t / n, q[1] + (p[1] - q[1]) * t / n]));
+  })); });
+  const shared = p => { const a0 = Math.round(p[0] / .0012), b0 = Math.round(p[1] / .0012); for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) if (grid.has((a0 + x) + ":" + (b0 + y))) return true; return false; };
   for (let i = 0; i < LEGS.length; i++) {
     const lg = LEGS[i], a = place(lg.from), b = place(lg.to);
-    const g = await legGeom(lg);
-    if (!S.map) return;
+    const g = geoms[i];
     const back = i >= RETURN_FROM, col = back ? ROUTE_COL.back : ROUTE_COL.go;
-    drawLegLine(layer, g, col, () => legSheet(lg, i));
-    const all = g.segs.flatMap(sg => sg.p);
     const date = DAYS.find(d => legsForDay(d).includes(lg));
+    const legHills = hills.filter(x => g.segs.some(sg => sg.p.some((p, k) => k % 3 === 0 && nearLine(p, x.pts, 1.2))));
+    legHills.forEach(x => {
+      const k = x.c.km + "-" + x.c.line[0].join();
+      (S.hillDir[k] ||= new Set()).add(`${back ? "Return" : "Going"}${date ? ", Day " + DAYS.indexOf(date) : ""}`);
+      const mix = ((S.hillRoad ||= {})[k] ||= { NE: 0, NH: 0, SH: 0, CT: 0, "?": 0, legs: [] });
+      mix.legs.push({ back, day: date ? DAYS.indexOf(date) : null, from: lg.from, to: lg.to });
+      if (mix.legs.length > 1) return; // road mix from the first pass is enough
+      g.segs.forEach(sg => { for (let j = 1; j < sg.p.length; j++) if (nearLine(sg.p[j], x.pts, 1.2)) mix[sg.c in mix ? sg.c : "?"] += km(sg.p[j - 1], sg.p[j]); });
+    });
+    drawLegLine(layer, g, col, () => legSheet(lg, i), false, legHills, back, back ? null : shared);
+    const all = g.segs.flatMap(sg => sg.p);
     const lab = `${back ? "↩" : "➜"} ${date ? fmtDay(date.date, { day: "numeric", month: "short" }) + " · " : ""}${lg.km} km · ~${lg.hrs} h · ~${Math.round(lg.km / lg.hrs)} km/h`;
     const tip = window.L.tooltip({ permanent: true, direction: "center", className: "leg-tip " + (back ? "back" : "go"), interactive: true }).setLatLng(all[Math.floor(all.length / 2)]).setContent(esc(lab));
     tip.on && tip.on("click", () => legSheet(lg, i));
     layer.addLayer(tip);
   }
-  drawSides();
+  drawSides(); refreshCautionTips(); declutterSoon();
 }
+function cautionTip(c) {
+  const d = S.hillDir && S.hillDir[c.km + "-" + c.line[0].join()];
+  return `${c.kind === "hill" ? "⛰️" : c.kind === "fog" ? "🌫️" : "⚠️"} ${d && d.size ? [...d].join(" · ") + " · " : ""}${c.km} km${c.risk ? " · Risk " + c.risk : " · " + c.speed + " km/h"}`;
+}
+function refreshCautionTips() { CAUTIONS.forEach(c => c._pl && c._pl.getTooltip() && c._pl.setTooltipContent(esc(cautionTip(c)))); }
 let meMarker = null;
 function locateMe() {
   if (!navigator.geolocation) return toast(t("locFail"));
@@ -931,11 +1022,31 @@ function hazardSheet(z) {
     h("h3", null, t("speedLimits")), h("div", { class: "card" }, kvTable(SPEED.map(s => [L(s), s.kmh + " km/h"])))));
 }
 function cautionSheet(c) {
+  const k = c.km + "-" + c.line[0].join(), mix = (S.hillRoad || {})[k], dirs = (S.hillDir || {})[k];
+  const ends = L(c.name).replace(/^[^:]*:\s*/, "").split(/\s+-\s+/), a = c.line[0], b = c.line[c.line.length - 1];
+  const hz = HAZARDS.filter(z => (z.lat && nearLine([z.lat, z.lng], c.line.length > 2 ? c.line : JSON.parse(localStorage.getItem("caution-v1-" + k) || "null") || c.line, 3)));
+  const tot = mix ? mix.NE + mix.NH + mix.SH + mix.CT + mix["?"] : 0;
+  const lane = mix && tot ? (mix.SH / tot > .5 ? "Mostly 2-lane / state road (undivided)" : mix.NE / tot > .5 ? "Expressway (divided)" : "Mostly 4-lane+ national highway (divided)") + ` · on your route: ${[["Expressway", mix.NE], ["4-lane+ highway", mix.NH], ["2-lane / state", mix.SH], ["Town streets", mix.CT]].filter(x => x[1] >= 1).map(x => `${x[0]} ${Math.round(x[1])} km`).join(", ")}` : "Open the map once with internet to measure";
+  const riskCol = /High/.test(c.risk || "") ? "red" : "grey";
   sheet(h("div", null,
-    h("div", { class: "eyebrow" }, c.kind === "hill" ? "⛰️ Ghat / hills" : c.kind === "fog" ? "🌫️ Fog" : "⚠️ Caution"),
-    h("div", { class: "title-xl", style: "font-size:24px" }, L(c.name)),
-    h("div", { class: "card", style: "margin-top:10px" }, kvTable([["📏 Length", c.km + " km"], ["🚦 Safe speed", c.speed + " km/h"]]), h("p", null, L(c.t))),
-    h("h3", null, t("speedLimits")), h("div", { class: "card" }, kvTable(SPEED.map(s => [L(s), s.kmh + " km/h"])))));
+    h("div", { class: "eyebrow" }, c.kind === "hill" ? "⛰️ Ghat / hill section" : c.kind === "fog" ? "🌫️ Fog" : "⚠️ Caution"),
+    h("div", { class: "title-xl", style: "font-size:22px" }, L(c.name)),
+    h("div", { class: "row", style: "margin:8px 0" }, c.risk ? badge("Risk: " + c.risk, riskCol) : null, badge(`📏 ${c.km} km`, "grey"), badge(`🚗 Safe ${c.speed} km/h`)),
+    h("div", { class: "card" }, kvTable([
+      ["🟢 Starts", `${ends[0]} (${a[0].toFixed(3)}, ${a[1].toFixed(3)})`],
+      ["🏁 Ends", `${ends[ends.length - 1]} (${b[0].toFixed(3)}, ${b[1].toFixed(3)})`],
+      ["📏 Length", `about ${c.km} km`],
+      ["🛣️ Road", lane],
+      ["🚦 Legal limit (car)", mix && tot && mix.SH / tot > .5 ? "70 km/h (other roads, MoRTH 2018); lower where boards say" : "100 km/h on 4-lane+ divided NH (MoRTH 2018); lower where boards say"],
+      ["🚗 Safe speed here", c.speed + " km/h"],
+      ["🧭 On your trip", dirs && dirs.size ? [...dirs].join(" · ") : "Not on the trip you picked"],
+      c.when ? ["🕒 When you pass (Trip A plan)", c.when] : null])),
+    c.why ? h("div", { class: "card", style: "box-shadow:inset 0 0 0 2px #F3C2C2" }, h("h2", null, "⚠️ Why it's risky"), list(c.why.map(x => ({ en: x })))) : null,
+    hz.length ? h("div", null, h("h2", null, `💥 ${hz.length} accident / traffic spot${hz.length > 1 ? "s" : ""} in this section`), hz.map(hazardCard)) : null,
+    h("div", { class: "card" }, h("p", { style: "margin-top:0" }, L(c.t)), c.src ? h("div", { class: "muted" }, "Sources: ", ...[].concat(c.src).map(u => /^https?:/.test(u) ? ext(u, new URL(u).host.replace("www.", "") + " ", "") : u + " ")) : null),
+    h("div", { class: "row" },
+      ext(`https://www.google.com/maps/dir/?api=1&origin=${a[0]},${a[1]}&destination=${b[0]},${b[1]}&travelmode=driving`, "🗺️ Whole section in Google Maps", "btn"),
+      ext(gmap(a[0], a[1]), "📍 Start", "btn line"), ext(gmap(b[0], b[1]), "🏁 End", "btn line"))));
 }
 
 // ----- check-ins (replaces photo upload) -----
@@ -973,6 +1084,7 @@ function checkinList() {
 // ================= CHOOSE YOUR TRIP / ADD PLACES =================
 const OPTS = window.ROUTE_OPTIONS || [];
 let optLayer = null;
+function closeCompare() { if (S.sheetMode === "options") S.sheetMode = "steps"; hideOptionsOnMap(); renderSheetInner(); }
 function hideOptionsOnMap() { if (optLayer && S.map) { S.map.removeLayer(optLayer); optLayer = null; refreshLegend(); if (layers.route && !hiddenLayers().includes("route")) layers.route.addTo(S.map); } }
 async function showOptionsOnMap(only) {
   if (!S.map) return;
