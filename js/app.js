@@ -2,6 +2,7 @@ import { local, openCloud, parseConfig, newId } from "./store.js";
 
 const { TRIP, TEMPLES, LEGS, CAUTIONS, STOPS, DAYS, PACKING, SOS, HOTELS, SPEED, PHOTO, EXTRA_TEMPLES, SCAMS, I18N } = window;
 const HAZARDS = window.HAZARDS || [];
+const TOLLS = window.TOLLS || [], TOLL_INFO = window.TOLL_INFO || { all: [] }, ROAD = window.ROAD || null;
 const HZ = { accident: ["💥", "#D32F2F", "Accident-prone"], traffic: ["🚦", "#F57C00", "Heavy traffic / jams"], cattle: ["🐄", "#7A8B2E", "Cattle & village road"], works: ["🚧", "#F9A825", "Road works"] };
 
 // ---------- state ----------
@@ -308,7 +309,7 @@ function viewTrip() {
   const wrap = h("div");
   wrap.append(h("div", { id: "map" }));
   const chips = [["all", "✨ " + t("all")], ["temples", "🛕 " + t("temples")], ["hotels", "🏨 " + t("hotelsOpts")], ["photo", "📸 " + t("photoSpots")],
-    ["food", "🍽️ " + t("food")], ["fuel", "⛽ " + t("fuel")], ["parking", "🅿️ " + t("parkingChip")], ["hazards", "💥 Accident & traffic"], ["ghats", "⛰️ " + t("ghatsChip")], ["extra", "🛕 " + t("extraTemples")]];
+    ["food", "🍽️ " + t("food")], ["fuel", "⛽ " + t("fuel")], ["parking", "🅿️ " + t("parkingChip")], ["hazards", "💥 Accident & traffic"], ["tolls", "₹ Tolls"], ["ghats", "⛰️ " + t("ghatsChip")], ["extra", "🛕 " + t("extraTemples")]];
   wrap.append(h("div", { class: "chips-bar" }, chips.map(([k, lab]) => h("button", { class: "chip-f" + (S.filter === k ? " on" : ""), "data-f": k, onclick: () => setFilter(k) }, lab))));
   wrap.append(h("div", { class: "legend" + (localStorage.getItem("legend") === "1" ? "" : " closed"), onclick: e => { const el = e.currentTarget; el.classList.toggle("closed"); localStorage.setItem("legend", el.classList.contains("closed") ? "0" : "1"); } },
     h("b", { class: "lg-h" }, "ⓘ Legend"),
@@ -399,7 +400,7 @@ function stepsList() {
       ul.append(h("div", { class: "leg-line" },
         h("span", null, `🚗 ${lg.km.toLocaleString("en-IN")} km`), h("span", null, `⏱ ~${lg.hrs} h`), h("span", null, `⛽ ~${rupee(f.cost)}`),
         lg.viaNames ? h("span", null, "via " + L(lg.viaNames)) : null,
-        legPhotos.map(ph => h("span", { style: "cursor:pointer", onclick: () => { focusOn(ph.lat, ph.lng, 13); photoSheet(ph); } }, `📸 ${ph.n} ${L(ph.name).split(/[:(&]/)[0].trim()} +${ph.adds}`))));
+        legPhotos.map(ph => h("span", { style: "cursor:pointer", onclick: () => { focusOn(ph.lat, ph.lng, 13); photoSheet(ph); } }, `📸 ${ph.n} ${L(ph.name).split(/[:(&,]/)[0].trim()}`))));
     }
   });
   return h("div", null, ul, h("p", { class: "muted" }, "Photos: Wikipedia. " + t("tapPin")));
@@ -420,7 +421,7 @@ function dayCard(d, i, now) {
     timeline(d, now),
     night.length ? h("button", { class: "btn sm gold", style: "margin-top:8px", onclick: () => hotelsSheet(d.date) }, `🏨 ${t("nightStay")}: ${night.length} ${t("hotelsOpts")} · ${L(place(night[0].temple).name)}`) : null,
     photos.length ? h("div", null, h("h3", null, "📸 " + t("nearby")),
-      h("div", { class: "row" }, photos.map(ph => h("button", { class: "btn sm line", onclick: () => photoSheet(ph) }, `${ph.n}. ${L(ph.name)} (+${ph.adds})`)))) : null);
+      h("div", { class: "row" }, photos.map(ph => h("button", { class: "btn sm line", onclick: () => photoSheet(ph) }, `${ph.n}. ${L(ph.name).split(/[(,]/)[0].trim()}`)))) : null);
 }
 function timeline(day, now) {
   const ul = h("ul", { class: "tl" });
@@ -433,7 +434,8 @@ function timeline(day, now) {
       h("div", { class: "tm" }, it.t),
       h("div", { class: "ic" }, typeIcon[it.type] || (p ? p.emoji : "•")),
       h("div", null, L(it),
-        p ? h("div", { class: "act" }, ext(gdir(p.lat, p.lng), "🧭 " + t("navigate"), "btn sm soft"),
+        it.lat ? h("div", { class: "act" }, ext(gdir(it.lat, it.lng), "🧭 " + (it.pin ? it.pin.split(",")[0] : t("navigate")), "btn sm soft"), ext(gmap(it.lat, it.lng), "🗺️", "btn sm line"))
+        : p ? h("div", { class: "act" }, ext(gdir(p.lat, p.lng), "🧭 " + t("navigate"), "btn sm soft"),
           p.id !== "home" ? h("button", { class: "btn sm line", onclick: () => templeSheet(p) }, t("details")) : null) : null)));
   });
   return ul;
@@ -474,7 +476,7 @@ function initMap() {
     }
     return m;
   };
-  g("route"); g("temples"); g("photo"); g("food"); g("fuel"); g("parking"); g("ghats"); g("extra"); g("hazards");
+  g("route"); g("temples"); g("photo"); g("food"); g("fuel"); g("parking"); g("ghats"); g("extra"); g("hazards"); g("tolls");
   hotelLayer = g("hotels"); checkLayer = g("checkins");
 
   add("temples", [TRIP.home.lat, TRIP.home.lng], pinIcon("🏠", "home"), () => sheet(h("div", null, h("div", { class: "title-xl" }, "🏠 " + L(TRIP.home.name)), h("div", { class: "row" }, ext(gdir(TRIP.home.lat, TRIP.home.lng), "🧭 " + t("navigate"), "btn"), ext(gmap(TRIP.home.lat, TRIP.home.lng), "🗺️ Google Maps", "btn line")))), 0, L(TRIP.home.name).split(",").slice(-2).join(",").trim(), true);
@@ -500,6 +502,7 @@ function initMap() {
       pl.on("click", () => hazardSheet(z)); pl.addTo(layers.hazards);
     } else add("hazards", [z.lat, z.lng], pinIcon(ic, "hz sm"), () => hazardSheet(z), 400, L(z.name).split(/[:(]/)[0].trim());
   });
+  TOLLS.forEach(tl => add("tolls", [tl.lat, tl.lng], pinIcon("₹", "toll sm"), () => tollSheet(tl), 200, `${tl.name.split(/[(,]/)[0].trim()} ₹${tl.car_single}`));
   refreshHotelLayer(); refreshCheckins();
   drawRoute(layers.route);
   applyFilter(false);
@@ -539,11 +542,11 @@ function applyFilter(fit) {
     route: true, checkins: true, temples: true,
     hotels: f === "hotels" || (f === "all" && z >= 10),
     photo: f === "all" || f === "photo", food: f === "all" || f === "food", fuel: f === "all" || f === "fuel",
-    parking: f === "parking" || (f === "all" && z >= 9), ghats: f === "all" || f === "ghats", hazards: f === "all" || f === "hazards", extra: f === "all" || f === "extra"
+    parking: f === "parking" || (f === "all" && z >= 9), ghats: f === "all" || f === "ghats", hazards: f === "all" || f === "hazards", tolls: f === "tolls" || (f === "all" && z >= 9), extra: f === "all" || f === "extra"
   };
   for (const [k, lay] of Object.entries(layers)) { const on = !!want[k]; if (on && !map.hasLayer(lay)) lay.addTo(map); if (!on && map.hasLayer(lay)) map.removeLayer(lay); }
   if (!fit) return;
-  const pts = { hotels: HOTELS, photo: PHOTO, food: STOPS.filter(s => s.type === "food" || s.type === "rest"), fuel: STOPS.filter(s => s.type === "fuel"), parking: STOPS.filter(s => s.type === "parking"), extra: EXTRA_TEMPLES, hazards: HAZARDS.flatMap(z => z.line ? z.line.map(p => ({ lat: p[0], lng: p[1] })) : [z]), ghats: CAUTIONS.flatMap(c => c.line.map(p => ({ lat: p[0], lng: p[1] }))) }[f];
+  const pts = { hotels: HOTELS, photo: PHOTO, food: STOPS.filter(s => s.type === "food" || s.type === "rest"), fuel: STOPS.filter(s => s.type === "fuel"), parking: STOPS.filter(s => s.type === "parking"), extra: EXTRA_TEMPLES, tolls: TOLLS, hazards: HAZARDS.flatMap(z => z.line ? z.line.map(p => ({ lat: p[0], lng: p[1] })) : [z]), ghats: CAUTIONS.flatMap(c => c.line.map(p => ({ lat: p[0], lng: p[1] }))) }[f];
   if (pts && pts.length) { setSheet("small"); setTimeout(() => fitAll(pts.map(p => [p.lat, p.lng])), 280); }
   else if (f === "all" || f === "temples") fitAll();
 }
@@ -586,12 +589,14 @@ function legSheet(lg, i) {
   sheet(h("div", null,
     h("div", { class: "eyebrow", style: `color:${back ? ROUTE_COL.back : ROUTE_COL.go}` }, back ? "↩ Return route" : "➜ Going route"),
     h("div", { class: "title-xl", style: "font-size:24px" }, `${L(a.name).split(",")[0]} → ${L(b.name)}`),
-    h("div", { class: "card", style: "margin-top:10px" }, kvTable([["📏 Distance", lg.km + " km"], ["⏱ Drive time", "~" + lg.hrs + " h"], ["🚗 Average speed", "~" + Math.round(lg.km / lg.hrs) + " km/h"], ["⛽ Petrol", `~${Math.round(f.litres)} L · ${rupee(f.cost)}`], lg.viaNames ? ["🛣️ Via", L(lg.viaNames)] : null])),
+    h("div", { class: "card", style: "margin-top:10px" }, kvTable([["📏 Distance", lg.km + " km"], ["⏱ Drive time", lg.realistic || "~" + lg.hrs + " h"], ["🚗 Average speed", "~" + Math.round(lg.km / lg.hrs) + " km/h"], ["⛽ Petrol", `~${Math.round(f.litres)} L · ${rupee(f.cost)}`], lg.viaNames ? ["🛣️ Via", L(lg.viaNames)] : null])),
     h("div", { class: "card" }, h("h2", null, "🚦 " + t("speedLimits")), kvTable(SPEED.map(x => [L(x), x.kmh + " km/h"]))),
     (() => { const key = lg.from + "-" + lg.to, back = lg.to === "home" || lg.from === "shreenathji"; const hz = HAZARDS.filter(z => z.leg === key || (z.leg === "both" && (key === "home-salasar" || back || key === "khatu-sanwariya" || key === "sanwariya-shreenathji")) || (z.leg === "dakor-home" && key === "dakor-home"));
       return hz.length ? h("div", null, h("h2", null, "💥 Accident & traffic spots"), hz.map(hazardCard)) : null; })(),
     cs.length ? h("div", null, h("h2", null, "⛰️ " + t("ghats")), cs.map(c => h("div", { class: "card" }, h("b", null, L(c.name)), h("div", { class: "row", style: "margin:6px 0" }, badge(`📏 ${c.km} km`, "grey"), badge(`🚦 ${c.speed} km/h`)), h("div", null, L(c.t))))) : null,
-    h("div", { class: "row" }, ext(`https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lng}&destination=${b.lat},${b.lng}&travelmode=driving`, "🧭 Open in Google Maps", "btn"))));
+    lg.alt ? h("div", { class: "card" }, h("h2", null, "↔︎ Other route"), h("p", { style: "margin:0" }, lg.alt)) : null,
+    tollTable(lg.rid),
+    h("div", { class: "row" }, ext(`https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lng}&destination=${b.lat},${b.lng}&waypoints=${lg.via.map(p => p[0] + "," + p[1]).join("|")}&travelmode=driving`, "🧭 Open this route in Google Maps", "btn"))));
 }
 async function drawRoute(layer) {
   for (let i = 0; i < LEGS.length; i++) {
@@ -666,7 +671,8 @@ function templeSheet(tp) {
       ext(gnear("parking", tp.lat, tp.lng), "🅿️ " + t("parking"), "btn line"),
       tp.contact ? h("a", { class: "btn line", href: "tel:" + tel(tp.contact) }, "📞 Temple office") : null,
       hotels.length ? h("button", { class: "btn gold", onclick: () => hotelsSheet(hotels[0].night) }, "🏨 " + hotels.length) : null),
-    (window.MUSTDO || {})[tp.id] ? h("div", { class: "card", style: "box-shadow:inset 0 0 0 2px var(--gold-soft)" }, h("h2", null, "⭐ Must do here"), list(window.MUSTDO[tp.id])) : null,
+    tp.research ? researchCards(tp.research) : null,
+    !tp.research && (window.MUSTDO || {})[tp.id] ? h("div", { class: "card", style: "box-shadow:inset 0 0 0 2px var(--gold-soft)" }, h("h2", null, "⭐ Must do here"), list(window.MUSTDO[tp.id])) : null,
     h("div", { class: "card" }, h("h2", null, "🕉️ " + t("timings")),
       h("div", null, h("b", null, t("openHours") + ": "), L(tp.open), " ", verifyBadge(tp.openVerify)),
       kvTable(tp.aarti.map(a => [a[0], a[1]]))),
@@ -676,21 +682,65 @@ function templeSheet(tp) {
         g.vipSrc ? h("a", { class: "badge grey", href: g.vipSrc, target: "_blank", rel: "noopener" }, "Source: " + new URL(g.vipSrc).hostname) : null,
         g.phones.length ? h("div", { class: "row", style: "margin-top:10px" }, g.phones.map(([n, ph]) => h("a", { class: "btn sm", href: "tel:" + tel(ph) }, `📞 ${n}`))) : null,
         g.booking.length ? h("div", { class: "row", style: "margin-top:8px" }, g.booking.map(([n, u]) => ext(u, "🔗 " + n))) : null),
-      h("div", { class: "card" }, h("h2", null, "📍 Where to do what"),
+      tp.research && tp.research.where_to_do_what ? null : h("div", { class: "card" }, h("h2", null, "📍 Where to do what"),
         h("ul", { class: "clean" }, g.where.map(w => h("li", null, L(w), w.src && safeUrl(w.src) ? h("a", { href: w.src, target: "_blank", rel: "noopener", style: "font-size:12px" }, " [source]") : null))))); })(),
     h("div", { class: "card" }, h("h2", null, "🎟️ " + t("vip")), h("p", null, L(tp.vip)),
       tp.online ? h("p", null, h("b", null, t("online") + ": "), L(tp.online)) : null,
       h("h3", null, "⏰ " + t("bestTime")), h("p", null, L(tp.best)),
       h("h3", null, "⏳ " + t("wait")), h("p", null, L(tp.wait), " ", verifyBadge(tp.waitVerify))),
-    tp.close ? h("div", { class: "card" }, h("h2", null, "🙏 " + t("closeDarshan")), h("p", null, L(tp.close)), badge("Unofficial · " + t("verify"))) : null,
-    h("div", { class: "card", style: "box-shadow:inset 0 0 0 2px #F3C2C2" }, h("h2", null, "🚨 " + t("scams")), list(tp.scams),
+    tp.close && !(tp.research && tp.research.unofficial_close_darshan) ? h("div", { class: "card" }, h("h2", null, "🙏 " + t("closeDarshan")), h("p", null, L(tp.close)), badge("Unofficial · " + t("verify"))) : null,
+    tp.research && tp.research.scams ? null : h("div", { class: "card", style: "box-shadow:inset 0 0 0 2px #F3C2C2" }, h("h2", null, "🚨 " + t("scams")), list(tp.scams),
       h("p", { class: "muted" }, L(SCAMS.rules[1]))),
-    tp.offer ? h("div", { class: "card" }, h("h2", null, "🥥 " + t("offerings")), h("p", null, L(tp.offer)), badge("Prices: " + t("estimate"))) : null,
+    tp.offer && !(tp.research && tp.research.offerings) ? h("div", { class: "card" }, h("h2", null, "🥥 " + t("offerings")), h("p", null, L(tp.offer)), badge("Prices: " + t("estimate"))) : null,
     h("div", { class: "card" }, h("h2", null, "💡 " + t("tips")), list(tp.tips)),
     hotels.length ? h("div", null, h("h2", null, "🏨 " + t("hotels")), hotels.map(hotelTile)) : null,
     photos.length ? h("div", { class: "card" }, h("h2", null, "📸 " + t("nearby")), photos.map(ph => photoTile(ph))) : null,
     h("div", { class: "card" }, h("h3", { style: "margin-top:0" }, t("sources")),
       h("ul", { class: "clean" }, tp.src.map(u => safeUrl(u) ? h("li", null, h("a", { href: u, target: "_blank", rel: "noopener" }, new URL(u).hostname)) : null)))));
+}
+// ---- generic renderer for research records ----
+const LABEL = k => ({ darshan: "Darshan", aarti: "Aarti", approx: "Approx. times", note: "Note", eight_jhankis: "8 jhankis", how_to_get_exact: "Exact times", typical_winter: "Typical winter", text: "", booking_window: "Booking window", price: "Price", tip: "Tip", shriji_card: "Shriji Card", not_vip: "Not a pass", parking: "🚗 Parking", entry: "🚪 Entry", queue_tip: "🚶 Queue", shoes: "👟 Shoes", elderly: "👵 Elders", phones: "📵 Phones", prasad: "🍮 Prasad", bhog: "🧈 Bhog", lockers: "🔐 Lockers", status: "Status" }[k] ?? k.replace(/_/g, " ").replace(/^./, c => c.toUpperCase()));
+function srcLinks(v) {
+  const arr = (Array.isArray(v) ? v : [v]).filter(u => safeUrl(u));
+  return arr.length ? h("span", null, arr.map(u => h("a", { href: u, target: "_blank", rel: "noopener", style: "font-size:11px;margin-left:6px" }, "[" + new URL(u).hostname.replace(/^www\./, "") + "]"))) : null;
+}
+function rv(v) {
+  if (v == null || v === "") return null;
+  if (typeof v !== "object") return h("span", null, String(v));
+  if (Array.isArray(v)) {
+    if (v.every(x => typeof x === "string")) return h("ul", { class: "clean" }, v.map(x => h("li", null, x)));
+    if (v.every(x => Array.isArray(x))) return kvTable(v.map(x => [x[0], x.slice(1).join(" ")]));
+    return h("ul", { class: "clean" }, v.map(x => h("li", null,
+      x.phone ? h("a", { href: "tel:" + tel(x.phone.split("(")[0]) }, "📞 " + x.phone) : null,
+      x.item ? h("b", null, x.item + ": ") : null,
+      x.text || x.price || x.note || x.what || "",
+      x.status ? " " : null, x.status ? badge(x.status, x.status === "official" ? "green" : "grey") : null, srcLinks(x.src))));
+  }
+  const keys = Object.keys(v).filter(k => !/src$/.test(k) && k !== "exists");
+  return h("div", null, keys.map(k => {
+    const val = v[k];
+    if (k === "steps") return h("div", { style: "margin:6px 0" }, h("b", null, "Steps"), h("ol", { class: "clean" }, val.map(x => h("li", null, x))));
+    if (k === "status") return h("div", { style: "margin:4px 0" }, badge(val, val === "official" ? "green" : "grey"));
+    const lab = LABEL(k);
+    return h("div", { style: "margin:6px 0" }, lab ? h("b", null, lab + ": ") : null, rv(val), srcLinks(v[k + "_src"] || (k === "text" ? v.src : null)));
+  }));
+}
+function researchCards(r) {
+  if (!r) return null;
+  const card = (title, v, style) => v == null || (Array.isArray(v) && !v.length) ? null : h("div", { class: "card", style: style || "" }, h("h2", null, title), rv(v));
+  return h("div", null,
+    h("div", { class: "card" }, h("h2", null, "📞 Official contacts"),
+      r.official_site && safeUrl(r.official_site.split(" ")[0]) ? h("div", { style: "margin-bottom:6px" }, ext(r.official_site.split(" ")[0], "🌐 " + new URL(r.official_site.split(" ")[0]).hostname)) : null,
+      r.google_rating ? h("div", { class: "muted" }, "Google rating " + r.google_rating) : null, rv(r.official_contacts)),
+    card("⭐ Must do", r.must_do, "box-shadow:inset 0 0 0 2px var(--gold-soft)"),
+    card("📍 Where to do what", r.where_to_do_what),
+    card("🎟️ Official booking / VIP", r.vip_official, "box-shadow:inset 0 0 0 2px #E9D9FF"),
+    card("🕉️ Timings (detailed)", r.timings),
+    card("⏰ Best time", r.best_time), card("⏳ Waiting time", r.wait_times),
+    card("🙏 Closer darshan (unofficial)", r.unofficial_close_darshan),
+    card("🚨 Scams here", r.scams, "box-shadow:inset 0 0 0 2px #F3C2C2"),
+    card("🥥 Offerings & prices", r.offerings),
+    card("👕 Dress", r.dress_rules), card("🏛️ Facilities", r.facilities));
 }
 function isPicked(id) { return S.data.picks.some(p => p.id === id && p.on); }
 function hotelTile(ho) {
@@ -700,9 +750,11 @@ function hotelTile(ho) {
   return h("div", { class: "card", style: on ? "box-shadow:inset 0 0 0 2px var(--gold)" : "" },
     h("div", { class: "row" }, h("b", { style: "font-size:17px" }, `${ho.n}. ${ho.name}`), h("span", { class: "spacer" }), on ? badge("★ " + t("shortlisted") + (pick && pick.by ? " · " + pick.by : ""), "green") : null),
     h("div", { class: "muted" }, `${t("nightStay")} ${fmtDay(ho.night, { day: "numeric", month: "short" })} · ${L(tp.name)}`),
-    kvTable([["📏 Distance", ho.dist], ["💰 Price", ho.price], ["🅿️ Parking", ho.parking], ["👨‍👩‍👧‍👦 Family room", ho.family], ["⭐ Rating", ho.rating]]),
+    kvTable([["📏 Distance", ho.dist], ["💰 Price", ho.price], ["⭐ Rating", ho.rating]]),
+    ho.note ? h("p", { style: "margin:8px 0 4px" }, ho.note) : null,
+    ho.check ? h("div", { class: "muted" }, "☎️ " + ho.check) : null,
     h("div", { class: "row", style: "margin-top:8px" },
-      ho.phone ? h("a", { class: "btn sm", href: "tel:" + tel(ho.phone.split(" ")[0]) }, "📞 " + ho.phone) : badge("Phone: not published"),
+      ho.phone ? h("a", { class: "btn sm", href: "tel:" + tel(ho.phone) }, "📞 " + ho.phone) : badge("Phone: not published"),
       ext(gname(ho.name, L(tp.place)), "🗺️ Google Maps"),
       ext(ho.src, "🔗 " + t("listing")),
       h("button", { class: "btn sm gold", onclick: async e => {
@@ -720,19 +772,19 @@ function hotelsSheet(night) {
     h("div", { class: "title-xl", style: "font-size:26px" }, L(tp.name)),
     h("div", { class: "seg", style: "margin-top:8px" }, NIGHTS.map(n => h("button", { class: n === night ? "on" : "", onclick: () => hotelsSheet(n) }, fmtDay(n, { day: "numeric", month: "short" })))),
     hs.map(hotelTile),
-    h("p", { class: "muted" }, "Prices are listing prices seen on 19 Dec 2026. Call to confirm the family room, heater, hot water, lift and breakfast before booking. " + t("tapPin"))));
+    h("p", { class: "muted" }, "Most prices aren't listed online for these dates, so call. Call to confirm the family room, heater, hot water, lift and breakfast before booking. " + t("tapPin"))));
 }
 function photoTile(ph, onclick) {
   return h("div", { class: "tile", onclick: onclick || (() => photoSheet(ph)) },
     photoInto(h("div", { class: "tp" }, String(ph.n)), ph.wiki),
     h("div", null, h("b", null, `${ph.n}. ${L(ph.name)}`),
-      h("div", { class: "muted" }, `${fmtDay(ph.day, { day: "numeric", month: "short" })} · +${ph.adds} · ${L(ph.light)}`),
+      h("div", { class: "muted" }, `${ph.when || ""} · ${ph.adds} · ${L(ph.light)}`),
       h("div", { class: "muted", style: "margin-top:2px" }, L(ph.note).slice(0, 90) + (L(ph.note).length > 90 ? "…" : ""))));
 }
 function photoSheet(ph) {
   sheet(h("div", null,
-    heroPhoto(ph.wiki, `📸 ${ph.n} · ${fmtDay(ph.day, { weekday: "short", day: "numeric", month: "short" })}`, L(ph.name), null),
-    h("div", { class: "card" }, kvTable([["⏱ " + t("adds"), "+" + ph.adds], ["🌅 " + t("light"), L(ph.light)]]), h("p", null, L(ph.note)), approxBadge(ph.approx)),
+    heroPhoto(ph.wiki, `📸 ${ph.n} · ${ph.when || ""}`, L(ph.name), null),
+    h("div", { class: "card" }, kvTable([["⏱ Time needed", ph.adds], ["🌅 " + t("light"), L(ph.light)]]), h("p", null, L(ph.note)), approxBadge(ph.approx)),
     h("div", { class: "row" }, ext(gdir(ph.lat, ph.lng), "🧭 " + t("navigate"), "btn"), ext(gmap(ph.lat, ph.lng), "🗺️ Google Maps", "btn line"),
       S.tab !== "trip" ? h("button", { class: "btn line", onclick: () => { closeSheet(); go("trip", { focus: { lat: ph.lat, lng: ph.lng, z: 13 } }); } }, "📍 Map") : null)));
 }
@@ -747,8 +799,25 @@ function stopSheet(s) {
     h("div", { class: "eyebrow" }, (typeIcon[s.type] || "📍") + " " + (s.type === "fuel" ? t("fuel") : s.type === "parking" ? t("parkingChip") : t("food"))),
     h("div", { class: "title-xl", style: "font-size:24px" }, L(s.name)),
     h("div", { class: "card", style: "margin-top:10px" }, h("p", { style: "margin-top:0" }, L(s.note)), h("div", { class: "row" }, verifyBadge(s.verify), approxBadge(s.approx))),
-    h("div", { class: "row" }, ext(gdir(s.lat, s.lng), "🧭 " + t("navigate"), "btn"), ext(gmap(s.lat, s.lng), "🗺️ Google Maps", "btn line"),
+    s.washroom ? h("div", { class: "muted", style: "margin-bottom:8px" }, "🚻 " + s.washroom) : null,
+    s.km != null ? h("div", { class: "muted", style: "margin-bottom:8px" }, `📍 km ${s.km} from the start of that day's drive`) : null,
+    h("div", { class: "row" }, ext(gdir(s.lat, s.lng), "🧭 " + t("navigate"), "btn"), ext(gmap(s.lat, s.lng), "🗺️ Google Maps", "btn line"), s.phone ? h("a", { class: "btn line", href: "tel:" + tel(s.phone) }, "📞 " + s.phone) : null,
       ext(gnear(s.type === "fuel" ? "petrol pump" : s.type === "parking" ? "parking" : "pure veg family restaurant", s.lat, s.lng), "🔎 More nearby", "btn line"))));
+}
+function tollSheet(tl) {
+  sheet(h("div", null, h("div", { class: "eyebrow" }, "₹ Toll plaza · " + tl.road),
+    h("div", { class: "title-xl", style: "font-size:24px" }, tl.name),
+    h("div", { class: "card", style: "margin-top:10px" }, kvTable([["Car, one way", "₹" + tl.car_single], tl.car_return ? ["Car, return in 24 h", "₹" + tl.car_return] : null, ["Rates from", tl.effective || "-"], ["Status", tl.status || "-"]]),
+      safeUrl(tl.src) ? h("a", { class: "badge grey", href: tl.src, target: "_blank", rel: "noopener" }, "Source: " + new URL(tl.src).hostname) : null),
+    h("p", { class: "muted" }, TOLL_INFO.note || ""),
+    h("div", { class: "row" }, ext(gmap(tl.lat, tl.lng), "🗺️ Google Maps", "btn line"))));
+}
+function tollTable(rid) {
+  const rows = TOLL_INFO.all.filter(x => !rid || x.leg === rid);
+  if (!rows.length) return null;
+  return h("div", { class: "card" }, h("h2", null, "₹ Tolls (FASTag, car)"), kvTable(rows.map(x => [x.name, "₹" + x.car_single])),
+    rid && TOLL_INFO.totals && TOLL_INFO.totals[rid] != null ? h("div", { class: "row", style: "margin-top:6px" }, h("b", null, "Known total"), h("span", { class: "spacer" }), h("b", null, "₹" + TOLL_INFO.totals[rid])) : null,
+    h("p", { class: "muted" }, TOLL_INFO.note || ""));
 }
 function hazardCard(z) {
   const [ic, col, lab] = HZ[z.kind];
@@ -958,7 +1027,7 @@ function viewPlaces() {
     extra: () => [h("p", { class: "muted" }, "Optional. Time shown is what each adds to the day."), ...EXTRA_TEMPLES.map(x => h("div", { class: "tile", onclick: () => extraSheet(x) },
       photoInto(h("div", { class: "tp" }, "🛕"), x.wiki), h("div", null, h("b", null, L(x.name)), h("div", { class: "muted" }, "+" + x.adds), approxBadge(x.approx))))],
     scams: scamsView,
-    must: () => TEMPLES.map(tp => h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { style: "margin:0" }, tp.emoji + " " + L(tp.name)), h("span", { class: "spacer" }), h("button", { class: "btn sm line", onclick: () => templeSheet(tp) }, t("details"))), list((window.MUSTDO || {})[tp.id] || [])))
+    must: () => TEMPLES.map(tp => h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { style: "margin:0" }, tp.emoji + " " + L(tp.name)), h("span", { class: "spacer" }), h("button", { class: "btn sm line", onclick: () => templeSheet(tp) }, t("details"))), tp.research && tp.research.must_do ? rv(tp.research.must_do) : null, list((window.MUSTDO || {})[tp.id] || [])))
   }[S.placesTab];
   return h("div", null,
     h("div", { class: "title-xl" }, t("tabPlaces")),
@@ -974,15 +1043,15 @@ function scamsView() {
     h("h2", null, t("atEach")),
     ...TEMPLES.map(tp => h("div", { class: "card" },
       h("div", { class: "row" }, h("h2", { style: "margin:0" }, tp.emoji + " " + L(tp.name)), h("span", { class: "spacer" }), tp.contact ? h("a", { class: "btn sm line", href: "tel:" + tel(tp.contact) }, "📞 Office") : null),
-      list(tp.scams),
-      tp.close ? h("div", null, h("h3", null, "🙏 " + t("closeDarshan")), h("p", { style: "margin:0" }, L(tp.close))) : null)),
-    h("div", { class: "card" }, h("h2", null, "📸 Photo spots"), h("p", null, L(PHOTO.find(p => p.n === 3).note)))
+      tp.research && tp.research.scams ? rv(tp.research.scams) : list(tp.scams),
+      tp.research && tp.research.unofficial_close_darshan ? h("div", null, h("h3", null, "🙏 " + t("closeDarshan")), rv(tp.research.unofficial_close_darshan)) : tp.close ? h("div", null, h("h3", null, "🙏 " + t("closeDarshan")), h("p", { style: "margin:0" }, L(tp.close))) : null)),
+null
   ];
 }
 
 // ================= MONEY =================
 const CAT_COL = { fuel: "#E8650A", toll: "#5B3FD1", food: "#2E7D32", hotel: "#C9971C", prasad: "#D81B60", parking: "#455A64", shopping: "#00897B", other: "#8D6E63" };
-const BUDGET_KEY = { fuel: "fuel", toll: "toll", parking: "park", hotel: "hotel", food: "food" };
+const BUDGET_KEY = { fuel: "fuel", toll: "toll", parking: "park", hotel: "hotel", food: "food", prasad: "prasad" };
 S.mf = { by: "", cat: "", day: "" };
 function viewMoney() {
   const m = money();
@@ -1028,9 +1097,9 @@ function viewMoney() {
       : h("p", { class: "muted" }, t("noExpenses"))),
     h("div", { class: "card" }, h("h2", null, "🎯 Budget vs actual"),
       TRIP.budget.map(b => { const k = Object.keys(BUDGET_KEY).find(x => BUDGET_KEY[x] === b.k); const v = m.byCat[k] || 0; const over = v > b.hi;
-        return h("div", { style: "margin:9px 0" }, h("div", { class: "row" }, h("span", null, L(b)), h("span", { class: "spacer" }), h("b", { style: over ? "color:var(--danger)" : "" }, rupee(v)), h("span", { class: "muted" }, ` / ${rupee(b.hi)}`)),
+        return h("div", { style: "margin:9px 0" }, h("div", { class: "row" }, h("span", null, L(b).split(" — ")[0]), h("span", { class: "spacer" }), h("b", { style: over ? "color:var(--danger)" : "" }, rupee(v)), h("span", { class: "muted" }, ` / ${rupee(b.hi)}`)),
           h("div", { class: "bar" }, h("i", { style: `width:${Math.min(100, v / b.hi * 100).toFixed(0)}%;${over ? "background:var(--danger)" : ""}` }))); }),
-      (() => { const extra = (m.byCat.prasad || 0) + (m.byCat.shopping || 0) + (m.byCat.other || 0); return extra ? h("div", { class: "muted" }, `Not in the plan (prasad, shopping, other): ${rupee(extra)}`) : null; })()),
+      (() => { const extra = (m.byCat.shopping || 0) + (m.byCat.other || 0); return extra ? h("div", { class: "muted" }, `Not in the plan (shopping, other): ${rupee(extra)}`) : null; })()),
     h("div", { class: "card" }, h("h2", null, "👨‍👩‍👧‍👦 " + t("perPerson")), payerBars(m)),
     days.length ? h("div", { class: "card" }, h("h2", null, "🗓️ By day"),
       h("div", { style: "display:flex;align-items:flex-end;gap:8px;height:140px;padding-top:10px" }, days.map(d => h("div", { style: "flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end", onclick: () => { S.mf.day = S.mf.day === d ? "" : d; render(true); } },
@@ -1107,10 +1176,14 @@ function roadSheet() {
   sheet(h("div", null, h("div", { class: "title-xl" }, "🛣️ " + t("roadGuide")),
     h("h2", null, "⛰️ " + t("ghats")),
     CAUTIONS.map(c => h("div", { class: "card" }, h("b", null, L(c.name)), h("div", { class: "row", style: "margin:6px 0" }, badge(`📏 ${c.km} km`, "grey"), badge(`🚦 ${c.speed} km/h`)), h("div", null, L(c.t)))),
+    tollTable(null),
+    ROAD ? h("div", { class: "card" }, h("h2", null, "🚗 Busy times"), kvTable(ROAD.high_traffic.map(x => [x.zone, x.when + (x.note ? " · " + x.note : "")]))) : null,
+    ROAD ? h("div", { class: "card" }, h("h2", null, "🚧 Road works"), h("ul", { class: "clean" }, ROAD.roadworks.map(x => h("li", null, h("b", null, x.name + ": "), x.status)))) : null,
     h("h2", null, "💥 Accident-prone & traffic spots"),
     h("p", { class: "muted" }, "Approximate. From district danger-zone lists and news reports; 'general' ones are common road knowledge."),
     HAZARDS.map(hazardCard),
-    h("div", { class: "card" }, h("h2", null, "🚦 " + t("speedLimits")), kvTable(SPEED.map(s => [L(s), s.kmh + " km/h"])), h("p", { class: "muted" }, "MoRTH 2018 limits. Local signs can be lower.")),
+    ROAD ? h("div", { class: "card" }, h("h2", null, "🚦 " + t("speedLimits")), kvTable(ROAD.speed_limits_cars.map(x => [x.road, x.limit_kmh + " km/h"]))) : null,
+    h("div", { class: "card hidden" }, h("h2", null, "🚦 " + t("speedLimits")), kvTable(SPEED.map(s => [L(s), s.kmh + " km/h"])), h("p", { class: "muted" }, "MoRTH 2018 limits. Local signs can be lower.")),
     h("div", { class: "card" }, h("h2", null, "⛽ " + t("petrolPrices")), kvTable(TRIP.petrol.map(p => [h("span", null, L(p.place), h("div", { class: "muted" }, p.date)), "₹" + p.price])),
       h("p", { class: "muted" }, "Fill a full tank in Gujarat before Shamlaji, both ways (about ₹11/litre cheaper).")),
     h("div", { class: "card" }, h("h2", null, "🧮 " + t("fuelCalc")),
