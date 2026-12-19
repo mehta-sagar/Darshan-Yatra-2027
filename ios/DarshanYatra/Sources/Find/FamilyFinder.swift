@@ -392,8 +392,15 @@ final class FamilyFinder: ObservableObject, PeerLinkDelegate, UWBLinkDelegate {
         let me = identity.device
         webEval(Self.readLocsJS) { [weak self] json in
             guard let self, let json, let data = json.data(using: .utf8),
-                  let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return }
-            for r in rows {
+                  let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+            // Everyone who joined the family with a name (rows starting "n-" are typed-in payers, no phone).
+            for r in obj["members"] as? [[String: Any]] ?? [] {
+                guard let dev = r["id"] as? String, dev != me, !dev.hasPrefix("n-"),
+                      let name = r["name"] as? String, !name.isEmpty else { continue }
+                if self.members[dev] == nil { self.members[dev] = Member(device: dev, name: name) }
+                else if !(self.members[dev]!.connected) && self.members[dev]!.name != name { self.members[dev]!.name = name }
+            }
+            for r in obj["locs"] as? [[String: Any]] ?? [] {
                 guard let dev = r["id"] as? String, dev != me,
                       let lat = (r["lat"] as? NSNumber)?.doubleValue, let lng = (r["lng"] as? NSNumber)?.doubleValue else { continue }
                 let name = r["name"] as? String ?? ""
@@ -415,13 +422,14 @@ final class FamilyFinder: ObservableObject, PeerLinkDelegate, UWBLinkDelegate {
         }
     }
 
+    /// Returns {"locs": [...], "members": [...]} from the web app's IndexedDB (read-only).
     private static let readLocsJS = """
     const db = await new Promise((res, rej) => { const r = indexedDB.open("yatra-local"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-    try {
-      if (!db.objectStoreNames.contains("locs")) return "[]";
-      const rows = await new Promise((res, rej) => { const q = db.transaction("locs").objectStore("locs").getAll(); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
-      return JSON.stringify(rows.filter(r => !r._del));
-    } finally { db.close(); }
+    const all = name => new Promise((res, rej) => {
+      if (!db.objectStoreNames.contains(name)) return res([]);
+      const q = db.transaction(name).objectStore(name).getAll(); q.onsuccess = () => res(q.result.filter(r => !r._del)); q.onerror = () => rej(q.error);
+    });
+    try { return JSON.stringify({ locs: await all("locs"), members: await all("members") }); } finally { db.close(); }
     """
 
     /// Turns sharing on/off in the web app too, so there is one switch for both.
