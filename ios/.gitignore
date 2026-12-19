@@ -1,0 +1,6 @@
+build/
+.team-id
+.bundle-id
+xcuserdata/
+*.xcuserstate
+DerivedData/
