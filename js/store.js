@@ -113,8 +113,8 @@ export function newFamilySecret() { return b64u(crypto.getRandomValues(new Uint8
 
 const MAX_BODY = 3800;            // ntfy.sh turns bodies over 4,096 bytes into attachments
 const SNAP_EVERY = 5 * 3600e3;    // re-send my whole copy at most every 5 h (relay keeps 12 h)
-const DAY_CAP = 200;              // ntfy.sh allows 250 messages a day per connection; keep a margin
-const LOC_CAP = 110;              // of which locations may use this many
+const DAY_CAP = 140;              // ntfy.sh allows 250 a day per connection; the native app may use up to 90 in the background
+const LOC_CAP = 80;               // of which locations may use this many
 
 class SyncStore extends LocalStore {
   constructor(secret, device) {

@@ -1,5 +1,5 @@
 // Offline cache: app files and the map library; map tiles are cached as you browse.
-const V = "yatra-v10";
+const V = "yatra-v11";
 const APP = ["./", "index.html", "css/app.css", "js/app.js", "js/store.js", "js/data.js", "js/geoms.js", "js/research.js", "js/options.js", "js/merge.js", "js/i18n.js", "manifest.webmanifest",
   "icons/icon-192.png", "vendor/maplibre/maplibre-gl.css", "vendor/maplibre/maplibre-gl.mjs", "vendor/maplibre/maplibre-gl-worker.mjs", "vendor/maplibre/maplibre-gl-shared.mjs"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(V).then(c => c.addAll(APP)).then(() => self.skipWaiting())); });

@@ -830,12 +830,21 @@ function familyRows() {
     dist: S.me_ll && r.id !== S.device ? km(S.me_ll, [r.lat, r.lng]) * 1000 : null })).sort((a, b) => b.at - a.at);
 }
 let geoWatch = null, lastSent = { at: 0, ll: null };
+// Sharing is on when the person switched it on, or by default during the trip days (13-18 Jan, IST) unless they switched it off.
+function tripDaysNow() { const d = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10); return d >= "2027-01-13" && d <= "2027-01-18"; }
+function shareOn() { const v = localStorage.getItem("shareLoc"); return v === "1" || (v == null && tripDaysNow()); }
+// Native app's own switch calls this.
+window.yatraSetShare = on => {
+  localStorage.setItem("shareLoc", on ? "1" : "0");
+  if (on) { lastSent = { at: 0, ll: null }; startSharing(); } else { stopSharing(); S.store.remove("locs", S.device).catch(() => {}); }
+  if (S.page === "family") render(true);
+};
 function startSharing() {
   if (!navigator.geolocation || geoWatch != null) return;
   geoWatch = navigator.geolocation.watchPosition(pos => {
     S.me_ll = [pos.coords.latitude, pos.coords.longitude]; S.me_acc = pos.coords.accuracy;
     const moved = lastSent.ll ? km(lastSent.ll, S.me_ll) * 1000 : 1e9;
-    if (localStorage.getItem("shareLoc") === "1" && (Date.now() - lastSent.at > 5 * 60000 || (moved > 30 && Date.now() - lastSent.at > 45000))) {
+    if (shareOn() && (Date.now() - lastSent.at > 5 * 60000 || (moved > 30 && Date.now() - lastSent.at > 45000))) {
       lastSent = { at: Date.now(), ll: S.me_ll };
       S.store.set("locs", S.device, { name: S.me || "Me", lat: +S.me_ll[0].toFixed(6), lng: +S.me_ll[1].toFixed(6), acc: Math.round(pos.coords.accuracy), at: Date.now() }).catch(() => {});
     }
@@ -844,13 +853,13 @@ function startSharing() {
 }
 function stopSharing() { if (geoWatch != null) navigator.geolocation.clearWatch(geoWatch); geoWatch = null; }
 function familyPage() {
-  const on = localStorage.getItem("shareLoc") === "1";
+  const on = shareOn();
   const name = h("input", { type: "text", value: S.me || "", placeholder: "Your name (e.g. Papa)" });
   const rows = familyRows().filter(r => r.id !== S.device);
   return h("div", null,
     h("div", { class: "card" },
       h("b", null, "📡 Share my location with the family"),
-      h("p", { class: "muted", style: "margin:4px 0 10px" }, "Only while this app is open on your phone (iPhone does not let websites track in the background). Your phone asks for location permission once."),
+      h("p", { class: "muted", style: "margin:4px 0 10px" }, "On by default during the trip (13–18 Jan), and you can switch it off any time. In Safari it shares only while the app is open; the iPhone app version also shares in the background. Your phone asks for location permission once."),
       S.me ? null : h("div", { class: "field" }, name),
       h("button", { class: "btn block " + (on ? "added" : "accent"), onclick: () => {
         if (!S.me) { const v = name.value.trim(); if (!v) return toast("Type your name first"); S.me = v; localStorage.setItem("me", v); }
@@ -1853,7 +1862,7 @@ function handleJoin() {
 }
 // Native iPhone app hook: it can hand us a position (with battery) and we share it like any other.
 window.yatraNativeLoc = p => {
-  if (!p || p.lat == null || localStorage.getItem("shareLoc") !== "1") return;
+  if (!p || p.lat == null || !shareOn()) return;
   S.me_ll = [p.lat, p.lng];
   S.store.set("locs", S.device, { name: S.me || "Me", lat: +(+p.lat).toFixed(6), lng: +(+p.lng).toFixed(6), acc: Math.round(p.acc || 0), at: Date.now(), ...(p.battery != null ? { battery: p.battery } : {}), ...(p.mode ? { mode: p.mode } : {}) }).catch(() => {});
   familyLive();
@@ -1873,8 +1882,8 @@ render();
 { const sw = sessionStorage.getItem("switched"); if (sw) { sessionStorage.removeItem("switched"); setTimeout(() => toast(`✓ Now on Trip ${sw}: ${curOpt().name || ""}`), 300); } }
 tryCloud();
 handleJoin();
-if (localStorage.getItem("shareLoc") === "1") startSharing();
-document.addEventListener("visibilitychange", () => { if (document.hidden) stopSharing(); else if (localStorage.getItem("shareLoc") === "1") startSharing(); });
+if (shareOn()) startSharing();
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopSharing(); else if (shareOn()) startSharing(); });
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => { r.update(); document.addEventListener("visibilitychange", () => { if (!document.hidden) r.update(); }); }).catch(() => {});
   let reloaded = !navigator.serviceWorker.controller; // first visit: no reload needed
