@@ -161,7 +161,8 @@ async function tryCloud() {
   catch (e) { console.warn(e); toast("Sync: " + (e.code || e.message || e)); return false; }
 }
 function memberNames() {
-  const names = new Set(S.data.members.map(m => m.name).filter(Boolean));
+  const names = new Set(S.me ? [S.me] : []);
+  S.data.members.map(m => m.name).filter(Boolean).forEach(n => names.add(n));
   S.data.expenses.forEach(e => e.by && names.add(e.by));
   if (S.me) names.add(S.me);
   return [...names];
@@ -274,12 +275,22 @@ function payerBars(m) {
     h("div", { class: "bar" }, h("i", { style: `width:${(v / max * 100).toFixed(0)}%` })))));
 }
 
+// Where the phone is right now (for the expense record). Never waits more than 4 s; no location = saved without it.
+function herePos() {
+  if (S.me_ll && S.me_at && Date.now() - S.me_at < 3 * 60000) return Promise.resolve(S.me_ll.map(v => +v.toFixed(5)));
+  if (!navigator.geolocation) return Promise.resolve(null);
+  return new Promise(res => {
+    const t0 = setTimeout(() => res(null), 4000);
+    navigator.geolocation.getCurrentPosition(p => { clearTimeout(t0); S.me_ll = [p.coords.latitude, p.coords.longitude]; S.me_at = Date.now(); res(S.me_ll.map(v => +v.toFixed(5))); }, () => { clearTimeout(t0); res(null); }, { enableHighAccuracy: false, maximumAge: 120000, timeout: 3800 });
+  });
+}
 // One expense line: tap to change, 🗑 to delete (with Undo).
 function expRow(r) {
   const cat = CATS.find(c => c[0] === r.cat) || CATS[7];
   return h("div", { class: "exp tap", onclick: () => expEditSheet(r) }, h("div", { class: "ico", style: `background:${CAT_COL[cat[0]]}22` }, cat[1]),
     h("div", { class: "mid" }, h("div", null, r.what || t(cat[2])),
-      h("div", { class: "muted" }, `${t("paidBy")} ${r.by || "?"} · ${new Date(r.at).toLocaleString(loc(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${Array.isArray(r.split) && r.split.length ? " · split " + r.split.length : ""}`)),
+      h("div", { class: "muted" }, `${t("paidBy")} ${r.by || "?"} · ${new Date(r.at).toLocaleString(loc(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${Array.isArray(r.split) && r.split.length ? " · split " + r.split.length : ""}`),
+      r.place ? h("div", { class: "muted exp-place" }, "📍 " + r.place) : null),
     h("div", { class: "amt" }, rupee(+r.amt || 0)),
     h("button", { class: "btn sm line exp-del", "aria-label": t("delete"), onclick: e => { e.stopPropagation(); deleteExpense(r); } }, "🗑"));
 }
@@ -297,12 +308,13 @@ function expEditSheet(r) {
   const what = h("input", { type: "text", value: r.what || "", placeholder: t("what") });
   const catRow = h("div", { class: "catpick" });
   const drawCats = () => catRow.replaceChildren(...CATS.map(c => h("button", { class: c[0] === cat ? "on" : "", onclick: e => { e.preventDefault(); cat = c[0]; drawCats(); } }, c[1] + " " + t(c[2]))));
-  const whoRow = h("div", { class: "who" });
+  const whoRow = h("div", { class: "who swipe" });
   const drawWho = () => whoRow.replaceChildren(...names.map(n => h("button", { class: n === by ? "on" : "", onclick: e => { e.preventDefault(); by = n; drawWho(); } }, n)));
   drawCats(); drawWho();
   sheet(h("div", null,
     h("div", { class: "title-xl" }, "✏️ Change expense"),
-    h("p", { class: "muted" }, `Added by ${r.author || r.by || "?"} · ${new Date(r.at).toLocaleString(loc(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`),
+    h("p", { class: "muted" }, `Added by ${r.author || r.by || "?"} · ${new Date(r.at).toLocaleString(loc(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`),
+    r.lat != null ? h("div", { class: "row", style: "margin:-4px 0 10px" }, h("span", { class: "muted" }, "📍 " + (r.place || "Location saved")), h("span", { class: "spacer" }), ext(gmap(r.lat, r.lng), "Map", "btn sm line")) : null,
     amt, h("div", { style: "height:8px" }), catRow, what,
     h("div", { class: "field" }, h("span", null, t("whoPaid")), whoRow),
     h("button", { class: "btn block", style: "margin-top:12px", onclick: async () => {
@@ -321,7 +333,7 @@ function expenseForm(compact) {
   const catRow = h("div", { class: "catpick" });
   const drawCats = () => catRow.replaceChildren(...CATS.map(c => h("button", { class: c[0] === cat ? "on" : "", onclick: e => { e.preventDefault(); cat = c[0]; drawCats(); } }, c[1] + " " + t(c[2]))));
   drawCats();
-  const whoRow = h("div", { class: "who" });
+  const whoRow = h("div", { class: "who swipe" });
   const newName = h("input", { type: "text", placeholder: t("newName"), style: "flex:1;min-height:38px;padding:8px 12px" });
   const drawWho = () => whoRow.replaceChildren(...names.map(n => h("button", { class: n === by ? "on" : "", onclick: e => { e.preventDefault(); by = n; newName.value = ""; drawWho(); } }, n)));
   drawWho();
@@ -340,7 +352,8 @@ function expenseForm(compact) {
     const split = splitOn.checked && splitSet.size ? [...splitSet] : null;
     add.disabled = true;
     try {
-      await S.store.set("expenses", newId(), { amt: a, what: what.value.trim(), cat, by: payer, split, author: S.me || "", device: S.device, at: Date.now() });
+      const at = Date.now(), here = await herePos();
+      await S.store.set("expenses", newId(), { amt: a, what: what.value.trim(), cat, by: payer, split, author: S.me || "", device: S.device, at, ...(here ? { lat: here[0], lng: here[1], place: nearestName(here[0], here[1]) } : {}) });
       if (!names.includes(payer)) await S.store.set("members", "n-" + payer.toLowerCase().replace(/\W+/g, "-"), { name: payer, at: Date.now() });
       if (!S.me) { S.me = payer; localStorage.setItem("me", payer); }
       toast("✓ " + rupee(a) + " · " + payer);
@@ -829,6 +842,13 @@ function familyRows() {
   return (S.data.locs || []).filter(r => r.lat != null).map(r => ({ ...r, name: r.name || "Family", ago: agoTxt(r.at), fresh: Date.now() - r.at < 6 * 3600e3,
     dist: S.me_ll && r.id !== S.device ? km(S.me_ll, [r.lat, r.lng]) * 1000 : null })).sort((a, b) => b.at - a.at);
 }
+// Everyone who joined (by the name they typed), with their last shared position if any.
+function familyPeople() {
+  const locs = familyRows(), out = [];
+  S.data.members.filter(m => m.name && m.id !== S.device && !String(m.id).startsWith("n-")).forEach(m => { const l = locs.find(x => x.id === m.id); out.push(l ? { ...l, name: m.name } : { id: m.id, name: m.name, lat: null }); });
+  locs.filter(l => l.id !== S.device && !out.some(o => o.id === l.id)).forEach(l => out.push(l));
+  return out.sort((a, b) => (a.lat == null) - (b.lat == null) || a.name.localeCompare(b.name));
+}
 let geoWatch = null, lastSent = { at: 0, ll: null };
 // Sharing is on when the person switched it on, or by default during the trip days (13-18 Jan, IST) unless they switched it off.
 function tripDaysNow() { const d = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10); return d >= "2027-01-13" && d <= "2027-01-18"; }
@@ -842,7 +862,7 @@ window.yatraSetShare = on => {
 function startSharing() {
   if (!navigator.geolocation || geoWatch != null) return;
   geoWatch = navigator.geolocation.watchPosition(pos => {
-    S.me_ll = [pos.coords.latitude, pos.coords.longitude]; S.me_acc = pos.coords.accuracy;
+    S.me_ll = [pos.coords.latitude, pos.coords.longitude]; S.me_at = Date.now(); S.me_acc = pos.coords.accuracy;
     const moved = lastSent.ll ? km(lastSent.ll, S.me_ll) * 1000 : 1e9;
     if (shareOn() && (Date.now() - lastSent.at > 5 * 60000 || (moved > 30 && Date.now() - lastSent.at > 45000))) {
       lastSent = { at: Date.now(), ll: S.me_ll };
@@ -855,7 +875,8 @@ function stopSharing() { if (geoWatch != null) navigator.geolocation.clearWatch(
 function familyPage() {
   const on = shareOn();
   const name = h("input", { type: "text", value: S.me || "", placeholder: "Your name (e.g. Papa)" });
-  const rows = familyRows().filter(r => r.id !== S.device);
+  const people = familyPeople();
+  startSharing(); // reads my GPS for distances; only sends it to the family when sharing is on
   return h("div", null,
     h("div", { class: "card" },
       h("b", null, "📡 Share my location with the family"),
@@ -869,11 +890,12 @@ function familyPage() {
       } }, on ? "✓ Sharing · tap to stop" : "📡 Start sharing my location"),
       S.store.kind !== "cloud" ? h("div", { style: "margin-top:10px" }, h("p", { class: "muted", style: "margin:0 0 8px" }, "⚠️ Family sync is not on yet, so phones can't see each other."), h("button", { class: "btn block line", onclick: settingsSheet }, "👪 Turn on family sync")) : null),
     h("h2", null, "👪 Family"),
-    rows.length ? rows.map(r => h("div", { class: "tile", style: "grid-template-columns:52px 1fr", onclick: () => findSheet(r.id) },
-      h("div", { class: "tp", style: "width:52px;height:52px;font-size:22px;background:#0F766E;color:#fff;font-weight:800" }, r.name.slice(0, 1).toUpperCase()),
-      h("div", null, h("b", null, r.name), h("div", { class: "muted", "data-fam": r.id }, `${r.dist != null ? fmtDist(r.dist) + " away · " : ""}seen ${r.ago}`),
-        h("div", { class: "row", style: "margin-top:6px" }, h("button", { class: "btn sm", onclick: e => { e.stopPropagation(); findSheet(r.id); } }, "🧭 Find"), h("button", { class: "btn sm line", onclick: e => { e.stopPropagation(); focusOn(r.lat, r.lng, 15); } }, "📍 Map"))))) :
-      h("p", { class: "muted" }, "Nobody is sharing yet. Ask each person to open this page and tap Start sharing."),
+    h("p", { class: "muted", style: "margin:-4px 0 8px" }, "Tap a name to track that person."),
+    people.length ? people.map(r => h("div", { class: "tile" + (r.lat == null ? " off" : ""), style: "grid-template-columns:52px 1fr", onclick: () => r.lat == null ? toast(`${r.name} is not sharing location yet`) : findSheet(r.id) },
+      h("div", { class: "tp", style: `width:52px;height:52px;font-size:22px;background:${r.lat == null ? "#B9B2AA" : "#0F766E"};color:#fff;font-weight:800` }, r.name.slice(0, 1).toUpperCase()),
+      h("div", null, h("b", null, r.name), h("div", { class: "muted", "data-fam": r.id }, r.lat == null ? "Not sharing location yet" : `${r.dist != null ? fmtDist(r.dist) + " away · " : ""}seen ${r.ago}`),
+        r.lat == null ? null : h("div", { class: "row", style: "margin-top:6px" }, h("button", { class: "btn sm", onclick: e => { e.stopPropagation(); findSheet(r.id); } }, "🧭 Track"), h("button", { class: "btn sm line", onclick: e => { e.stopPropagation(); focusOn(r.lat, r.lng, 15); } }, "📍 Map"))))) :
+      h("p", { class: "muted" }, S.store.kind === "cloud" ? "Nobody else has joined yet. Send the join link from Settings." : "Turn on family sync first, then everyone joins with their name."),
     h("div", { class: "card" }, h("b", null, "🍎 Find My"), h("p", { class: "muted", style: "margin:4px 0 10px" }, "Apple's Find My also shows family on a map, even when this app is closed (turn on Share My Location there once). Its arrow-to-a-person needs iPhone 15 or newer on both phones."),
       h("a", { class: "btn block line", href: "findmy://" }, "Open Find My")));
 }
@@ -911,7 +933,7 @@ function locateMe() {
   if (!navigator.geolocation) return toast(t("locFail"));
   toast(t("locating"));
   navigator.geolocation.getCurrentPosition(pos => {
-    S.me_ll = [pos.coords.latitude, pos.coords.longitude];
+    S.me_ll = [pos.coords.latitude, pos.coords.longitude]; S.me_at = Date.now();
     if (!S.map) return;
     refreshPins(); S.map.flyTo({ center: [S.me_ll[1], S.me_ll[0]], zoom: 13, duration: 800 });
   }, () => toast(t("locFail")), { enableHighAccuracy: true, timeout: 10000 });

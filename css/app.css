@@ -314,3 +314,9 @@ main#view.page { padding-top: calc(var(--safe-t) + 8px); }
 .exp.tap { cursor: pointer; }
 .exp.tap:active { background: rgba(232,101,10,.06); }
 .exp-del { min-width: 38px; padding: 6px 8px; }
+/* v12: swipeable who-paid row, expense place, family list */
+.who.swipe { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; margin: 0 -14px; padding: 2px 14px 4px; scroll-padding: 14px; }
+.who.swipe::-webkit-scrollbar { display: none; }
+.who.swipe button { flex: 0 0 auto; }
+.exp-place { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile.off b { color: var(--muted); }
