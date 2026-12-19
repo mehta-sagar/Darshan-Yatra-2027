@@ -1,0 +1,342 @@
+// Trip data. Every timing and price here was researched on 19 Dec 2026.
+// "verify: true" means a source could not confirm it; the app shows a badge.
+// Text fields are {en, gu}.
+
+window.SOS = {
+  numbers: [
+    { n: "112", en: "All emergencies (police, fire, ambulance)", gu: "તમામ ઇમરજન્સી (પોલીસ, ફાયર, એમ્બ્યુલન્સ)" },
+    { n: "108", en: "Ambulance (Gujarat and Rajasthan)", gu: "એમ્બ્યુલન્સ (ગુજરાત અને રાજસ્થાન)" },
+    { n: "100", en: "Police", gu: "પોલીસ" },
+    { n: "1033", en: "NHAI highway helpline (breakdown, accident on national highway)", gu: "NHAI હાઇવે હેલ્પલાઇન (બ્રેકડાઉન, અકસ્માત)" },
+    { n: "1363", en: "Tourist helpline (India)", gu: "પ્રવાસી હેલ્પલાઇન" },
+    { n: "1091", en: "Women helpline", gu: "મહિલા હેલ્પલાઇન" }
+  ],
+  verify: true
+};
+
+window.TRIP = {
+  title: { en: "Darshan Yatra 2027", gu: "દર્શન યાત્રા 2027" },
+  start: "2027-01-14T01:30:00+05:30",
+  end: "2027-01-18T14:00:00+05:30",
+  home: { name: { en: "Home, Adajan, Surat", gu: "ઘર, અડાજણ, સુરત" }, lat: 21.1959, lng: 72.7933 },
+  car: { kmplCity: 10, kmplHighway: 14.5, fuel: "petrol" },
+  petrol: [
+    { place: { en: "Surat (Gujarat)", gu: "સુરત (ગુજરાત)" }, price: 101.82, date: "14 Dec 2026", src: "https://www.businesstoday.in/fuel-price/petrol-price-in-surat-today" },
+    { place: { en: "Sikar (Rajasthan)", gu: "સીકર (રાજસ્થાન)" }, price: 113.57, date: "19 Dec 2026", src: "https://www.businesstoday.in/fuel-price/petrol-price-in-sikar-today" },
+    { place: { en: "Udaipur (Rajasthan)", gu: "ઉદયપુર (રાજસ્થાન)" }, price: 113.37, date: "17 Dec 2026", src: "https://www.businesstoday.in/fuel-price/petrol-price-in-udaipur-today" }
+  ],
+  budget: [
+    { k: "fuel", en: "Petrol, about 2,250 km", gu: "પેટ્રોલ, આશરે 2,250 કિમી", lo: 17000, hi: 18500 },
+    { k: "toll", en: "FASTag tolls (estimate)", gu: "ફાસ્ટેગ ટોલ (અંદાજ)", lo: 2500, hi: 3500, verify: true },
+    { k: "park", en: "Temple parking", gu: "મંદિર પાર્કિંગ", lo: 500, hi: 800, verify: true },
+    { k: "hotel", en: "Hotels, 2 rooms x 3-4 nights", gu: "હોટેલ, 2 રૂમ x 3-4 રાત", lo: 12000, hi: 28000 },
+    { k: "food", en: "Food, 4 people, pure veg", gu: "જમવાનું, 4 લોકો, શુદ્ધ શાકાહારી", lo: 8000, hi: 12000, verify: true }
+  ]
+};
+
+// Temples, in visiting order.
+window.TEMPLES = [
+  {
+    id: "salasar",
+    close: { en: "No first-hand reports found of paid close darshan at Salasar. If someone offers it, settle the amount first and pay cash only after darshan.", gu: "સાલાસરમાં પેઇડ નજીકના દર્શનના પ્રત્યક્ષ અહેવાલ મળ્યા નથી. કોઈ ઓફર કરે તો રકમ પહેલાં નક્કી કરો અને દર્શન પછી જ રોકડ ચૂકવો." },
+    offer: { en: "Coconut wrapped in red cloth with mauli (about ₹50-150, shops on the temple lane). Tie it on the old Khejdi tree for a wish. Savamani/churma bhog: ask at the temple counter for a receipt.", gu: "લાલ કપડામાં નાળિયેર અને મૌલી (આશરે ₹50-150, મંદિરની ગલીની દુકાનો). મનોકામના માટે જૂના ખેજડીના ઝાડ પર બાંધો. સવામણી/ચૂરમા ભોગ: મંદિર કાઉન્ટર પર રસીદ સાથે." },
+    contact: "",
+    name: { en: "Salasar Balaji", gu: "સાલાસર બાલાજી" },
+    place: { en: "Salasar, Churu district, Rajasthan", gu: "સાલાસર, ચુરુ જિલ્લો, રાજસ્થાન" },
+    lat: 27.7270, lng: 74.7090,
+    emoji: "🚩",
+    open: { en: "Winter (Oct-Mar): 6:00 AM - 9:00 PM", gu: "શિયાળો (ઓક્ટો-માર્ચ): સવારે 6:00 - રાત્રે 9:00" },
+    aarti: [
+      ["Mangla", "5:30 AM"], ["Mohandas ji", "6:00 AM"], ["Rajbhog", "10:15 AM"],
+      ["Dhoop Gwal", "5:00 PM"], ["Mohandas ji", "5:30 PM"], ["Sandhya", "6:00 PM"],
+      ["Bal Bhog Stuti", "7:00 PM"], ["Shayan", "9:00 PM"]
+    ],
+    vip: { en: "No official paid VIP darshan found. Darshan is free. Prasad (savamani, churma) can be offered at the counter.", gu: "સત્તાવાર પેઇડ VIP દર્શન મળ્યા નથી. દર્શન મફત છે. પ્રસાદ (સવામણી, ચૂરમા) કાઉન્ટર પર ધરાવી શકાય." },
+    best: { en: "Mangla aarti (5:30 AM) or after 8 PM. Avoid Tuesday and Saturday. 14 Jan is Makar Sankranti, so expect more people.", gu: "મંગળા આરતી (સવારે 5:30) અથવા રાત્રે 8 પછી. મંગળવાર અને શનિવાર ટાળો. 14 જાન્યુ. મકરસંક્રાંતિ છે, ભીડ વધુ હશે." },
+    wait: { en: "Normal weekday: about 30-60 min. Tuesday/Saturday: 2-3 hours.", gu: "સામાન્ય દિવસ: 30-60 મિનિટ. મંગળ/શનિ: 2-3 કલાક." },
+    waitVerify: true,
+    scams: [
+      { en: "People at the gate who say they can take you 'direct' to the idol for money. Ignore them.", gu: "ગેટ પર પૈસા લઈને 'સીધા' દર્શન કરાવવાની વાત કરનારાને અવગણો." },
+      { en: "Shops that offer 'free parking' only if you buy their prasad at high prices. Use the paid public parking.", gu: "'મફત પાર્કિંગ' માટે મોંઘો પ્રસાદ ખરીદાવતી દુકાનો. જાહેર પેઇડ પાર્કિંગ વાપરો." },
+      { en: "Fake dharamshala or hotel booking websites. Pay only on known apps or at the hotel.", gu: "નકલી ધર્મશાળા/હોટેલ બુકિંગ વેબસાઇટ. જાણીતી એપ અથવા હોટેલ પર જ ચુકવણી કરો." }
+    ],
+    tips: [
+      { en: "Also visit Mohandas ji's dhuni and Anjani Mata temple (about 2 km).", gu: "મોહનદાસજીની ધૂણી અને અંજની માતા મંદિર (આશરે 2 કિમી) પણ જોવું." },
+      { en: "January nights in Churu district can drop near 0°C. Carry shawls and caps for the early aarti.", gu: "જાન્યુઆરીમાં ચુરુમાં રાત્રે 0°C સુધી ઠંડી. વહેલી આરતી માટે શાલ અને ટોપી રાખો." }
+    ],
+    hotels: [
+      { name: "Hotel Parmeshwari", note: { en: "About 7 min walk to temple, free parking (trip.com)", gu: "મંદિરથી 7 મિનિટ ચાલતા, મફત પાર્કિંગ" } },
+      { name: "Narayan Guest House", note: { en: "Free parking", gu: "મફત પાર્કિંગ" } },
+      { name: "Anand Bagh Resort & Spa", note: { en: "Resort in Lachhmangarh, 15 min drive. Better rooms for families.", gu: "લક્ષ્મણગઢમાં રિસોર્ટ, 15 મિનિટ ડ્રાઇવ. પરિવાર માટે સારા રૂમ." } }
+    ],
+    src: ["https://blog.yatradham.org/salasar-balaji-temple-darshan-booking/", "https://in.trip.com/hotels/city/in/salasar.html"]
+  },
+  {
+    id: "khatu",
+    close: { en: "No paid pass exists. A July 2026 review says a hotel manager (Hotel Shakuntalam) personally helped arrange darshan; no fee was mentioned. Asking your hotel is the most reliable unofficial route. Never pay online in advance.", gu: "પેઇડ પાસ નથી. જુલાઈ 2026ની સમીક્ષા મુજબ હોટેલ મેનેજરે (હોટેલ શકુંતલમ) દર્શનમાં મદદ કરી; ફીનો ઉલ્લેખ નથી. તમારી હોટેલને પૂછવું સૌથી ભરોસાપાત્ર. ઓનલાઇન અગાઉથી ક્યારેય ચૂકવશો નહીં." },
+    offer: { en: "Nishan (flag) from shops near Toran Dwar: about ₹100 small to ₹2,000+ large. Walk the last ~1 km to the temple with it. Also gulab (rose) and prasad.", gu: "તોરણ દ્વાર પાસેની દુકાનોથી નિશાન: નાનું ₹100 થી મોટું ₹2,000+. છેલ્લો ~1 કિમી હાથમાં લઈ ચાલો. ગુલાબ અને પ્રસાદ પણ." },
+    contact: "01576231182",
+    name: { en: "Khatu Shyam Ji", gu: "ખાટુ શ્યામજી" },
+    place: { en: "Khatu, Sikar district, Rajasthan", gu: "ખાટુ, સીકર જિલ્લો, રાજસ્થાન" },
+    lat: 27.3631, lng: 75.4014,
+    emoji: "🪷",
+    open: { en: "Opens 5:30 AM, closes about 10 PM. Closed about 2-4 PM (check).", gu: "સવારે 5:30 ખુલે, રાત્રે આશરે 10 બંધ. બપોરે આશરે 2-4 બંધ (ચકાસો)." },
+    aarti: [["Mangla", "5:30 AM"], ["Shringar", "8:00 AM"], ["Bhog", "12:30 PM"], ["Sandhya", "6:15-6:30 PM"], ["Shayan", "9:00 PM"]],
+    vip: { en: "There is NO paid VIP pass. Only protocol darshan for officials, recommended in writing by Raj Bhavan, a Union minister's office or the Secretariat. Anyone selling a ₹100-500 'VIP pass' is a scam.", gu: "કોઈ પેઇડ VIP પાસ નથી. માત્ર રાજભવન/કેન્દ્રીય મંત્રી/સચિવાલયની લેખિત ભલામણથી પ્રોટોકોલ દર્શન. ₹100-500ના 'VIP પાસ' વેચનાર છેતરપિંડી છે." },
+    best: { en: "Weekday mornings near Mangla, or Shayan aarti at night. 15 Jan (Friday) is not an Ekadashi. Avoid 18 Jan (Pausha Putrada Ekadashi) and weekends.", gu: "અઠવાડિયાના દિવસે મંગળા સમયે અથવા રાત્રે શયન આરતી. 15 જાન્યુ. (શુક્રવાર) એકાદશી નથી. 18 જાન્યુ. (પોષ પુત્રદા એકાદશી) અને શનિ-રવિ ટાળો." },
+    wait: { en: "The committee publishes no wait times. Plan 1-2 hours for the full visit, including Shyam Kund.", gu: "કમિટી રાહ જોવાનો સમય જાહેર કરતી નથી. શ્યામ કુંડ સહિત 1-2 કલાક રાખો." },
+    online: { en: "Free darshan slot booking has existed on shrishyamdarshan.in. Check a few days before whether it's required.", gu: "shrishyamdarshan.in પર મફત સ્લોટ બુકિંગ હતું. થોડા દિવસ પહેલાં ચકાસો કે જરૂરી છે કે નહીં." },
+    scams: [
+      { en: "Fake 'VIP darshan' agents and websites. Official word: don't pay anyone for VIP darshan.", gu: "નકલી 'VIP દર્શન' એજન્ટ અને વેબસાઇટ. કોઈને પૈસા ન આપો." },
+      { en: "People in the line offering to take you ahead. Keep bags and phones close; pickpockets work the crowd.", gu: "લાઇનમાં આગળ લઈ જવાની ઓફર કરનાર. બેગ અને ફોન સંભાળો; ભીડમાં ખિસ્સાકાતરુ હોય છે." },
+      { en: "Report fraud to on-site police or the temple committee office.", gu: "છેતરપિંડી થાય તો સ્થળ પરની પોલીસ અથવા મંદિર કમિટીને જાણ કરો." }
+    ],
+    tips: [
+      { en: "Take a dip or touch water at Shyam Kund. Offer nishan (flag) if you have a mannat.", gu: "શ્યામ કુંડમાં સ્નાન/આચમન. માનતા હોય તો નિશાન ચઢાવો." },
+      { en: "Live darshan is streamed on khatu.in if anyone at home wants to watch.", gu: "ઘરના લોકો khatu.in પર લાઇવ દર્શન જોઈ શકે." }
+    ],
+    hotels: [],
+    src: ["https://khatuwalebaba.in/vip-darshan/", "https://www.khatu.in/en", "https://www.timesbull.com/khatu-shyam-ji-darshan-update-new-shringar-and-sandhya-aarti-timings-announced-for-winter-season-check-new-schedule-for-darshan/"]
+  },
+  {
+    id: "sanwariya",
+    close: { en: "No reports found. Crowds are usually manageable outside Amavasya, so normal darshan is close enough.", gu: "અહેવાલ મળ્યા નથી. અમાસ સિવાય ભીડ સામાન્ય, સામાન્ય દર્શન પૂરતા નજીક." },
+    offer: { en: "Prasad from the temple counter. Donation into the bhandar (main donation box).", gu: "મંદિર કાઉન્ટરથી પ્રસાદ. ભંડારમાં દાન." },
+    contact: "",
+    name: { en: "Sanwariya Seth", gu: "સાંવરિયા શેઠ" },
+    place: { en: "Mandaphia (Bhadsora), Chittorgarh district, Rajasthan", gu: "મંડફિયા (ભાદસોરા), ચિત્તોડગઢ જિલ્લો, રાજસ્થાન" },
+    lat: 24.71816, lng: 74.38020,
+    emoji: "💰",
+    open: { en: "About 5:30 AM - 11:00 PM (sources differ)", gu: "આશરે સવારે 5:30 - રાત્રે 11:00 (સ્રોતો અલગ)" },
+    openVerify: true,
+    aarti: [["Mangla", "~5:30 AM"], ["Evening aarti", "check locally"]],
+    vip: { en: "No VIP darshan found. Entry is free. Shoe stand, drinking water and parking are on site.", gu: "VIP દર્શન મળ્યા નથી. પ્રવેશ મફત. જૂતાઘર, પાણી અને પાર્કિંગ ઉપલબ્ધ." },
+    best: { en: "Night darshan on 15 Jan when you arrive, and again early on 16 Jan.", gu: "15 જાન્યુ. રાત્રે પહોંચીને દર્શન, અને ફરી 16 જાન્યુ. વહેલી સવારે." },
+    wait: { en: "Usually short on a normal Friday/Saturday. Very crowded on Amavasya and the monthly 'bhandar' opening day.", gu: "સામાન્ય દિવસે ઓછી રાહ. અમાસ અને માસિક ભંડાર ખોલવાના દિવસે ખૂબ ભીડ." },
+    waitVerify: true,
+    scams: [
+      { en: "Pujaris or touts asking for large 'dakshina' for special puja. Agree the amount first or politely decline.", gu: "ખાસ પૂજા માટે મોટી 'દક્ષિણા' માંગનાર. પહેલાં રકમ નક્કી કરો અથવા વિનમ્રતાથી ના પાડો." }
+    ],
+    tips: [
+      { en: "Many business families make Sanwariya Seth a 'partner'. Donations go into the bhandar.", gu: "ઘણા વેપારી પરિવારો સાંવરિયા શેઠને 'ભાગીદાર' બનાવે છે. દાન ભંડારમાં." }
+    ],
+    hotels: [
+      { name: { en: "Stay in Mandaphia or Chittorgarh (40 km)", gu: "મંડફિયા અથવા ચિત્તોડગઢ (40 કિમી) માં રોકાણ" }, note: { en: "To choose once timings are final", gu: "સમય નક્કી થયા પછી પસંદ કરીશું" } }
+    ],
+    src: ["https://www.bhaktibharat.com/en/mandir/sanwaliya-ji-mandir"]
+  },
+  {
+    id: "shreenathji",
+    close: { en: "UNOFFICIAL: pujaris have offered darshan \"through another gate\" for ₹300-500 (2012) and ₹500-1,500 (2016), with no guarantee; no 2023-2026 reports found online. OFFICIAL and closer: book a bhog/manorath with the temple board (Mangal bhog ~₹2,080, Shayan bhog ~₹1,680, per a third-party list). Manorathi devotees get a separate queue (2016 review). Ask at the board office opposite Risala Chowk, 02953-233484.", gu: "બિનસત્તાવાર: પુજારીઓએ \"બીજા દ્વાર\" દર્શન માટે ₹300-500 (2012) અને ₹500-1,500 (2016) માંગ્યા, ગેરંટી નહીં; 2023-2026ના અહેવાલ મળ્યા નથી. સત્તાવાર અને નજીક: મંદિર મંડળમાં ભોગ/મનોરથ બુક કરો (મંગળ ભોગ ~₹2,080, શયન ભોગ ~₹1,680). મનોરથી ભક્તો માટે અલગ લાઇન. રિસાલા ચોક સામે મંડળ કાર્યાલય, 02953-233484." },
+    offer: { en: "Thor and other prasad from the temple's own prasad counter (ask for a receipt). Registration-based Mukh darshan ₹50 / Sanmukh darshan ₹350 existed in 2020 on nathdwaratemple.org; check if still running.", gu: "મંદિરના પોતાના પ્રસાદ કાઉન્ટરથી ઠોર અને પ્રસાદ (રસીદ લો). 2020માં nathdwaratemple.org પર મુખ દર્શન ₹50 / સન્મુખ દર્શન ₹350 હતા; હજુ ચાલુ છે કે ચકાસો." },
+    name: { en: "Shreenathji", gu: "શ્રીનાથજી" },
+    place: { en: "Nathdwara, Rajsamand district, Rajasthan", gu: "નાથદ્વારા, રાજસમંદ જિલ્લો, રાજસ્થાન" },
+    lat: 24.9300, lng: 73.8222,
+    emoji: "🦚",
+    open: { en: "About 5:30 AM - 12:30 PM and 4:00 - 8:30 PM. Timings shift daily with the temple calendar. Confirm a day before.", gu: "આશરે સવારે 5:30 - 12:30 અને સાંજે 4:00 - 8:30. મંદિરના પંચાંગ મુજબ રોજ બદલાય. એક દિવસ પહેલાં ચકાસો." },
+    openVerify: true,
+    aarti: [
+      ["Mangla", "5:45-6:30 AM"], ["Shringar", "7:30-8:00 AM"], ["Gwal", "9:15-9:30 AM"],
+      ["Rajbhog", "11:15-11:55 AM"], ["Utthapan", "3:45-4:00 PM"], ["Bhog", "5:10-6:15 PM"],
+      ["Sandhya Aarti", "~6:30 PM"], ["Shayan", "7:30-7:45 PM"]
+    ],
+    vip: { en: "Regular darshan is free. Official online booking on nathdwaratemple.org (Darshan Booking): about ₹350 for Mangla / Rajbhog / Bhog aarti, 'VIP' ₹300-500 per person, special entry ₹1,100 for 5 (third-party listing, confirm). Unofficial: pujaris offering another gate charged ₹500-1,500 (2016 reviews), no guarantee. Board 02953-233484 / 02953-232482.", gu: "સામાન્ય દર્શન મફત. nathdwaratemple.org પર સત્તાવાર બુકિંગ: મંગળા/રાજભોગ/ભોગ આરતી આશરે ₹350, 'VIP' ₹300-500 વ્યક્તિ દીઠ, 5 લોકો માટે ખાસ પ્રવેશ ₹1,100 (ચકાસો). બિનસત્તાવાર: બીજા દ્વારથી ₹500-1,500 (2016), ગેરંટી નહીં. મંડળ 02953-233484." },
+    contact: "02953233484",
+    best: { en: "Plan: evening darshans on 16 Jan (Utthapan, Bhog, Shayan), then Mangla and Shringar on 17 Jan. Mangla is the most crowded and pushy. Shringar and Gwal are calmer.", gu: "યોજના: 16 જાન્યુ. સાંજના દર્શન (ઉત્થાપન, ભોગ, શયન), પછી 17 જાન્યુ. મંગળા અને શ્રૃંગાર. મંગળામાં સૌથી વધુ ધક્કામુક્કી; શ્રૃંગાર અને ગ્વાલ શાંત." },
+    wait: { en: "Doors open only for each jhanki (15-45 min). Queue 20-30 min before. Darshan itself is 1-2 minutes.", gu: "દરેક ઝાંખી માટે જ દ્વાર ખુલે (15-45 મિનિટ). 20-30 મિનિટ પહેલાં લાઇનમાં. દર્શન 1-2 મિનિટ." },
+    waitVerify: true,
+    scams: [
+      { en: "Guides at the gate offering 'quick darshan'. There isn't any. Everyone goes in the same rush.", gu: "ગેટ પર 'ઝડપી દર્શન'ની ઓફર કરનાર ગાઇડ. એવું કંઈ નથી." },
+      { en: "Heavy pushing at Mangla. Keep elders between younger members and hold hands. Wallets in front pockets.", gu: "મંગળામાં ભારે ધક્કામુક્કી. વડીલોને વચ્ચે રાખો, હાથ પકડો. પાકીટ આગળના ખિસ્સામાં." }
+    ],
+    tips: [
+      { en: "Mobiles, cameras and leather items are not allowed inside. Leave them in the car or hotel.", gu: "મોબાઇલ, કેમેરા અને ચામડાની વસ્તુઓ અંદર મનાઈ. ગાડી/હોટેલમાં મૂકો." },
+      { en: "Buy thor and the famous Nathdwara prasad (mathdi, thor) from the temple's own counter.", gu: "મંદિરના પોતાના કાઉન્ટરથી ઠોર અને પ્રસાદ લો." },
+      { en: "Nearby: Ganesh Tekri, Statue of Belief (Vishwas Swaroopam), Kankroli Dwarkadhish (17 km).", gu: "નજીક: ગણેશ ટેકરી, વિશ્વાસ સ્વરૂપમ, કાંકરોલી દ્વારકાધીશ (17 કિમી)." }
+    ],
+    hotels: [
+      { name: "Shree Vallabh Vilas Lords Plaza", note: { en: "Pure veg hotel (Expedia listing). Check family room and parking.", gu: "શુદ્ધ શાકાહારી હોટેલ. ફેમિલી રૂમ અને પાર્કિંગ ચકાસો." } },
+      { name: "Hotel Shrinathinn", note: { en: "Listed 3-star. Check price for 16 Jan.", gu: "3-સ્ટાર. 16 જાન્યુ.નો ભાવ ચકાસો." } },
+      { name: "Hotel Shri Naman (Maruti Group)", note: { en: "Check family suite.", gu: "ફેમિલી સ્યુટ ચકાસો." } }
+    ],
+    src: ["https://blog.yatradham.org/nathdwara-temple-darshan-timings/", "https://inditales.com/?p=10195"]
+  },
+  {
+    id: "dakor",
+    close: { en: "No reports found. Booking a bhog seva at the temple office is the official way to be part of the seva.", gu: "અહેવાલ મળ્યા નથી. મંદિર કાર્યાલયમાં ભોગ સેવા બુક કરવી એ સત્તાવાર રસ્તો." },
+    offer: { en: "Makhan-mishri bhog. Single bhog seva at the temple office (a full day's bhog is ₹38,500; single items are much less).", gu: "માખણ-મિશ્રી ભોગ. મંદિર કાર્યાલયમાં એક ભોગ સેવા (આખા દિવસનો ભોગ ₹38,500; એક ભોગ ઘણો ઓછો)." },
+    contact: "",
+    name: { en: "Dakor Ranchhodraiji", gu: "ડાકોર રણછોડરાયજી" },
+    place: { en: "Dakor, Kheda district, Gujarat", gu: "ડાકોર, ખેડા જિલ્લો, ગુજરાત" },
+    lat: 22.7533, lng: 73.1494,
+    emoji: "🐚",
+    open: { en: "Closed 12:00 - 4:00 PM. Morning and evening darshans below.", gu: "બપોરે 12:00 - 4:00 બંધ. સવાર-સાંજના દર્શન નીચે." },
+    aarti: [
+      ["Mangla", "6:45-8:30 AM"], ["Balbhog / Shringar / Gwal", "9:00-10:30 AM"], ["Rajbhog", "11:30 AM-12:00 PM"],
+      ["Utthapan", "4:10-4:55 PM"], ["Shayanbhog", "5:25-6:00 PM"], ["Sakhdibhog", "7:00-7:30 PM"]
+    ],
+    vip: { en: "No VIP darshan found. Bhog seva can be booked at the temple office.", gu: "VIP દર્શન મળ્યા નથી. ભોગ સેવા મંદિર કાર્યાલયમાં બુક થાય." },
+    best: { en: "Mangla (6:45 AM) or Utthapan (4:10 PM). Full moon (Purnima) is the most crowded.", gu: "મંગળા (સવારે 6:45) અથવા ઉત્થાપન (સાંજે 4:10). પૂનમે સૌથી વધુ ભીડ." },
+    wait: { en: "Usually 15-45 min on a normal day.", gu: "સામાન્ય દિવસે 15-45 મિનિટ." },
+    waitVerify: true,
+    scams: [{ en: "Paid 'pandas' at Gomti ghat. Fine to decline.", gu: "ગોમતી ઘાટ પર પૈસા માંગતા પંડા. ના પાડી શકાય." }],
+    tips: [{ en: "Dakor's gota (bhajiya) is famous. Try it near the temple.", gu: "ડાકોરના ગોટા પ્રખ્યાત છે. મંદિર પાસે ચાખો." }],
+    hotels: [],
+    src: ["https://blog.yatradham.org/dakor-temple-timings/"]
+  }
+];
+
+// Route legs for the car plan. km and hours are estimates; the app also asks a live router.
+window.LEGS = [
+  { from: "home", to: "salasar", km: 1030, hrs: 17.5,
+    via: [[22.3072, 73.1812], [23.0225, 72.5714], [23.5990, 72.9660], [23.6930, 73.3870], [24.5854, 73.7125], [24.8887, 74.6269], [25.3463, 74.6364], [26.5900, 74.8540], [27.1500, 74.8580]],
+    viaNames: { en: "Vadodara, Ahmedabad (SP Ring Road), Himmatnagar, Shamlaji, Udaipur, Chittorgarh, Bhilwara, Kishangarh, Kuchaman", gu: "વડોદરા, અમદાવાદ (SP રિંગ રોડ), હિંમતનગર, શામળાજી, ઉદયપુર, ચિત્તોડગઢ, ભીલવાડા, કિશનગઢ, કુચામન" } },
+  { from: "salasar", to: "khatu", km: 100, hrs: 2, via: [] },
+  { from: "khatu", to: "sanwariya", km: 410, hrs: 7.5, via: [[26.5900, 74.8540], [25.3463, 74.6364], [24.8887, 74.6269]],
+    viaNames: { en: "Kishangarh, Bhilwara, Chittorgarh", gu: "કિશનગઢ, ભીલવાડા, ચિત્તોડગઢ" } },
+  { from: "sanwariya", to: "shreenathji", km: 110, hrs: 2.5, via: [], viaNames: { en: "Mavli", gu: "માવલી" } },
+  { from: "shreenathji", to: "dakor", km: 330, hrs: 6.5, via: [[24.5854, 73.7125], [23.6930, 73.3870], [23.4630, 73.2990]],
+    viaNames: { en: "Udaipur bypass, Shamlaji, Modasa", gu: "ઉદયપુર બાયપાસ, શામળાજી, મોડાસા" } },
+  { from: "dakor", to: "home", km: 210, hrs: 4, via: [[22.3072, 73.1812]], viaNames: { en: "Vadodara, NH48", gu: "વડોદરા, NH48" } }
+];
+
+// Hilly or tricky stretches to show on the map (lines along the road, lengths approximate).
+window.CAUTIONS = [
+  { kind: "hill", km: 95, speed: "40-60", line: [[23.84, 73.38], [23.98, 73.59], [24.07, 73.69], [24.25, 73.72], [24.43, 73.72], [24.55, 73.73]],
+    name: { en: "Aravalli ghat: Ratanpur border → Udaipur", gu: "અરવલ્લી ઘાટ: રતનપુર બોર્ડર → ઉદયપુર" },
+    t: { en: "Long climbs, curves and flyovers, heavy trucks. Mileage drops. Stay in the left lanes at night. You pass it on 14 Jan (going) and 17 Jan (coming back).", gu: "લાંબા ચઢાણ, વળાંક, ફ્લાયઓવર, ભારે ટ્રક. રાત્રે ડાબી લેનમાં. 14 અને 17 જાન્યુ.એ પસાર થશો." } },
+  { kind: "hill", km: 45, speed: "40-50", line: [[24.58, 73.73], [24.68, 73.73], [24.77, 73.74], [24.86, 73.78], [24.93, 73.82]],
+    name: { en: "Hilly road: Udaipur → Nathdwara", gu: "પહાડી રસ્તો: ઉદયપુર → નાથદ્વારા" },
+    t: { en: "Winding Aravalli road with cattle and two-wheelers. Drive slowly after dark.", gu: "વળાંકવાળો અરવલ્લી રસ્તો, ઢોર અને ટુ-વ્હીલર. અંધારામાં ધીમે." } },
+  { kind: "warn", km: 45, speed: "60-80", line: [[23.60, 72.97], [23.64, 73.15], [23.69, 73.39]],
+    name: { en: "Himmatnagar → Shamlaji works", gu: "હિંમતનગર → શામળાજી કામ" },
+    t: { en: "Some flyover work and side lanes. Groups ask for money at tolls and speed breakers; keep windows closed and drive on calmly.", gu: "ફ્લાયઓવરનું કામ. ટોલ પર પૈસા માંગતા જૂથ; બારી બંધ રાખો." } },
+  { kind: "fog", km: 250, speed: "30-50 in fog", line: [[26.59, 74.86], [27.15, 74.86], [27.73, 74.71], [27.36, 75.40]],
+    name: { en: "Fog belt: Kishangarh → Salasar → Khatu", gu: "ધુમ્મસ પટ્ટો: કિશનગઢ → સાલાસર → ખાટુ" },
+    t: { en: "Mid-January: dense fog is common from late night to about 9 AM. Fog lamps on, slow down, no overtaking.", gu: "જાન્યુઆરીમાં મોડી રાતથી સવારે 9 સુધી ગાઢ ધુમ્મસ. ફોગ લેમ્પ, ધીમી ઝડપ, ઓવરટેક નહીં." } }
+];
+
+// Planned stops: fuel, food, rest. type: fuel | food | rest | sight
+window.STOPS = [
+  { id: "s-honest-prantij", type: "food", lat: 23.4380, lng: 72.8570, day: 0,
+    name: { en: "Honest Restaurant, near Prantij (NH48)", gu: "ઓનેસ્ટ રેસ્ટોરન્ટ, પ્રાંતિજ પાસે (NH48)" },
+    note: { en: "Clean family chain, veg. Suggested by DeshGujarat for this highway.", gu: "સ્વચ્છ ફેમિલી રેસ્ટોરન્ટ, શાકાહારી." }, verify: true },
+  { id: "s-casablanca", type: "food", lat: 23.5990, lng: 72.9660, day: 0,
+    name: { en: "Casablanca (Pride Elite), Himmatnagar", gu: "કાસાબ્લાંકા (પ્રાઇડ એલિટ), હિંમતનગર" },
+    note: { en: "Hotel restaurant on the highway, vegetarian.", gu: "હાઇવે પર હોટેલ રેસ્ટોરન્ટ, શાકાહારી." }, verify: true },
+  { id: "s-fuel-shamlaji", type: "fuel", lat: 23.6930, lng: 73.3870, day: 0,
+    name: { en: "Fill FULL tank before Shamlaji (last Gujarat price)", gu: "શામળાજી પહેલાં ટાંકી ફુલ કરો (ગુજરાતનો ભાવ)" },
+    note: { en: "Petrol is about ₹11-12 per litre cheaper in Gujarat than Rajasthan.", gu: "ગુજરાતમાં પેટ્રોલ રાજસ્થાન કરતાં ₹11-12 સસ્તું." } },
+  { id: "s-honest-shamlaji", type: "food", lat: 23.6800, lng: 73.3700, day: 0,
+    name: { en: "Honest Restaurant, before Shamlaji", gu: "ઓનેસ્ટ રેસ્ટોરન્ટ, શામળાજી પહેલાં" },
+    note: { en: "Tea, gota, batata vada with kadhi.", gu: "ચા, ગોટા, બટાટા વડા અને કઢી." }, verify: true },
+  { id: "s-chittor-bf", type: "food", lat: 24.8887, lng: 74.6269, day: 1,
+    name: { en: "Breakfast at Chittorgarh", gu: "ચિત્તોડગઢમાં નાસ્તો" },
+    note: { en: "Options: Chokhi Dhani Garden Family Restaurant, Rajbhog Thal. Confirm open hours.", gu: "વિકલ્પ: ચોખી ઢાણી ગાર્ડન ફેમિલી રેસ્ટોરન્ટ, રાજભોગ થાળ." }, verify: true },
+  { id: "s-kishangarh", type: "food", lat: 26.5900, lng: 74.8540, day: 1,
+    name: { en: "Lunch at Kishangarh", gu: "કિશનગઢમાં બપોરનું ભોજન" },
+    note: { en: "Pure veg: Manoj Restaurant (Jaipur Rd), Jain Restaurant (Hotel Kumkum Palace).", gu: "શુદ્ધ શાકાહારી: મનોજ રેસ્ટોરન્ટ, જૈન રેસ્ટોરન્ટ." }, verify: true },
+  { id: "s-fuel-dakor", type: "fuel", lat: 22.7533, lng: 73.1494, day: 5,
+    name: { en: "Refill in Gujarat on the way back", gu: "પાછા ફરતાં ગુજરાતમાં ફરી ભરાવો" },
+    note: { en: "Rajasthan fuel only as needed; top up after Shamlaji.", gu: "રાજસ્થાનમાં જરૂર પૂરતું જ; શામળાજી પછી ભરાવો." } }
+];
+
+// Day-by-day plan. Each item: time, text, optional place id, optional type.
+window.DAYS = [
+  { date: "2027-01-13", title: { en: "Get ready (night of 13 Jan)", gu: "તૈયારી (13 જાન્યુ. રાત)" },
+    items: [
+      { t: "21:00", en: "Load car, check tyres, FASTag balance (keep ₹4,000+), documents. Sleep early.", gu: "ગાડી તૈયાર, ટાયર, ફાસ્ટેગ બેલેન્સ (₹4,000+), દસ્તાવેજ. વહેલા સૂઈ જાઓ." }
+    ] },
+  { date: "2027-01-14", title: { en: "Surat → Salasar (Makar Sankranti)", gu: "સુરત → સાલાસર (મકરસંક્રાંતિ)" },
+    items: [
+      { t: "01:30", en: "Leave home, Adajan. Driver 1 takes the first shift.", gu: "ઘરથી પ્રસ્થાન, અડાજણ. પહેલી શિફ્ટ ડ્રાઇવર 1.", place: "home" },
+      { t: "04:30", en: "Break 1: tea near Ahmedabad (SP Ring Road)", gu: "વિરામ 1: અમદાવાદ પાસે ચા (SP રિંગ રોડ)", type: "rest" },
+      { t: "07:00", en: "Break 2: breakfast at Honest, before Shamlaji + FULL TANK in Gujarat. Swap drivers.", gu: "વિરામ 2: શામળાજી પહેલાં ઓનેસ્ટમાં નાસ્તો + ગુજરાતમાં ટાંકી ફુલ. ડ્રાઇવર બદલો.", type: "fuel" },
+      { t: "07:30", en: "Aravalli hills to Udaipur. Go slow, trucks.", gu: "અરવલ્લી પહાડ, ઉદયપુર સુધી. ધીમે, ટ્રક.", type: "warn" },
+      { t: "11:00", en: "Break 3: early lunch at Chittorgarh (pure veg)", gu: "વિરામ 3: ચિત્તોડગઢમાં ભોજન (શુદ્ધ શાકાહારી)", type: "food" },
+      { t: "15:00", en: "Break 4: tea and snacks at Kishangarh. Swap drivers.", gu: "વિરામ 4: કિશનગઢમાં ચા-નાસ્તો. ડ્રાઇવર બદલો.", type: "food" },
+      { t: "18:30", en: "Break 5: dinner near Kuchaman / Ladnun", gu: "વિરામ 5: કુચામન / લાડનૂ પાસે ભોજન", type: "food" },
+      { t: "21:45", en: "Reach Salasar. Check in and sleep (Mangla is 5:30 AM).", gu: "સાલાસર પહોંચો. ચેક-ઇન, આરામ (મંગળા સવારે 5:30).", place: "salasar" }
+    ] },
+  { date: "2027-01-15", title: { en: "Salasar → Khatu Shyam → Sanwariya Seth", gu: "સાલાસર → ખાટુ શ્યામ → સાંવરિયા શેઠ" },
+    items: [
+      { t: "05:30", en: "Mangla aarti, Salasar Balaji. Wear warm clothes.", gu: "મંગળા આરતી, સાલાસર. ગરમ કપડાં.", place: "salasar", type: "darshan" },
+      { t: "07:30", en: "Check out, leave for Khatu (100 km). Watch for fog.", gu: "ચેક-આઉટ, ખાટુ તરફ (100 કિમી). ધુમ્મસ ધ્યાન.", type: "warn" },
+      { t: "09:30", en: "Khatu Shyam darshan + Shyam Kund", gu: "ખાટુ શ્યામ દર્શન + શ્યામ કુંડ", place: "khatu", type: "darshan" },
+      { t: "11:30", en: "Early lunch in Khatu, then leave (410 km)", gu: "ખાટુમાં વહેલું ભોજન, પછી પ્રસ્થાન (410 કિમી)", type: "food" },
+      { t: "16:30", en: "Tea break near Bhilwara. Swap drivers.", gu: "ભીલવાડા પાસે ચા. ડ્રાઇવર બદલો.", type: "rest" },
+      { t: "19:30", en: "Reach Sanwariya Seth. Night darshan, check in.", gu: "સાંવરિયા શેઠ પહોંચો. રાત્રિ દર્શન, ચેક-ઇન.", place: "sanwariya", type: "darshan" }
+    ] },
+  { date: "2027-01-16", title: { en: "Sanwariya Seth → Shreenathji (evening darshans)", gu: "સાંવરિયા શેઠ → શ્રીનાથજી (સાંજના દર્શન)" },
+    items: [
+      { t: "06:30", en: "Morning darshan, Sanwariya Seth", gu: "સવારના દર્શન, સાંવરિયા શેઠ", place: "sanwariya", type: "darshan" },
+      { t: "09:00", en: "Breakfast, leave for Nathdwara (110 km via Mavli)", gu: "નાસ્તો, નાથદ્વારા તરફ (110 કિમી, માવલી થઈ)", type: "food" },
+      { t: "11:30", en: "Check in at Nathdwara. Lunch, rest.", gu: "નાથદ્વારામાં ચેક-ઇન. ભોજન, આરામ.", place: "shreenathji" },
+      { t: "15:30", en: "Queue for Utthapan (3:45). No phones inside.", gu: "ઉત્થાપન (3:45) માટે લાઇન. ફોન અંદર નહીં.", place: "shreenathji", type: "darshan" },
+      { t: "17:10", en: "Bhog darshan", gu: "ભોગ દર્શન", place: "shreenathji", type: "darshan" },
+      { t: "19:30", en: "Shayan darshan, then dinner and early sleep", gu: "શયન દર્શન, પછી ભોજન અને વહેલા સૂવું", place: "shreenathji", type: "darshan" }
+    ] },
+  { date: "2027-01-17", title: { en: "Shreenathji morning → Dakor", gu: "શ્રીનાથજી સવાર → ડાકોર" },
+    items: [
+      { t: "05:15", en: "Queue for Mangla (5:45). Elders in the middle of the group.", gu: "મંગળા (5:45) માટે લાઇન. વડીલો વચ્ચે.", place: "shreenathji", type: "darshan" },
+      { t: "07:30", en: "Shringar darshan", gu: "શ્રૃંગાર દર્શન", place: "shreenathji", type: "darshan" },
+      { t: "08:15", en: "Breakfast, buy prasad (thor) at temple counter", gu: "નાસ્તો, મંદિરના કાઉન્ટરથી પ્રસાદ (ઠોર)", type: "food" },
+      { t: "09:15", en: "Gwal darshan (short, calmer)", gu: "ગ્વાલ દર્શન (ટૂંકા, શાંત)", place: "shreenathji", type: "darshan" },
+      { t: "11:15", en: "Rajbhog darshan, then lunch", gu: "રાજભોગ દર્શન, પછી ભોજન", place: "shreenathji", type: "darshan" },
+      { t: "12:30", en: "Leave for Dakor (330 km). Lunch packed or near Udaipur. Fill petrol after Shamlaji (Gujarat).", type: "fuel", gu: "ડાકોર તરફ (330 કિમી). ભોજન સાથે અથવા ઉદયપુર પાસે. શામળાજી પછી (ગુજરાત) પેટ્રોલ." },
+      { t: "19:00", en: "Reach Dakor, Sakhdibhog darshan (7:00-7:30) if on time, stay the night", gu: "ડાકોર પહોંચો, સખડીભોગ દર્શન, રાત્રિ રોકાણ", place: "dakor", type: "darshan" }
+    ] },
+  { date: "2027-01-18", title: { en: "Dakor → Home", gu: "ડાકોર → ઘર" },
+    items: [
+      { t: "06:45", en: "Mangla darshan, Dakor. Try Dakor gota.", gu: "મંગળા દર્શન, ડાકોર. ડાકોરના ગોટા.", place: "dakor", type: "darshan" },
+      { t: "09:30", en: "Leave for Surat (210 km)", gu: "સુરત તરફ પ્રસ્થાન (210 કિમી)" },
+      { t: "13:30", en: "Home. Jai Shree Krishna!", gu: "ઘરે. જય શ્રી કૃષ્ણ!", place: "home" },
+    ] }
+];
+
+window.PACKING = [
+  { en: "Driving licences, RC, insurance, PUC (both drivers)", gu: "લાઇસન્સ, RC, વીમો, PUC (બંને ડ્રાઇવર)" },
+  { en: "FASTag recharged (₹4,000+), UPI and some cash", gu: "ફાસ્ટેગ રિચાર્જ (₹4,000+), UPI અને રોકડ" },
+  { en: "Aadhaar for every person (hotels ask)", gu: "દરેકનું આધાર (હોટેલમાં જરૂર)" },
+  { en: "Warm jackets, shawls, caps, socks (near 0°C nights)", gu: "ગરમ જેકેટ, શાલ, ટોપી, મોજાં (રાત્રે 0°C)" },
+  { en: "Puja items, chunri/nishan for Khatu if mannat", gu: "પૂજા સામગ્રી, માનતા હોય તો ખાટુ માટે નિશાન" },
+  { en: "Snacks and water for night drive, thermos for tea", gu: "રાત્રિ મુસાફરી માટે નાસ્તો, પાણી, ચા માટે થર્મોસ" },
+  { en: "Medicines, first aid, phone chargers, power bank", gu: "દવાઓ, ફર્સ્ટ એઇડ, ચાર્જર, પાવર બેંક" },
+  { en: "Spare tyre, jack, tow rope, torch, fog cloth", gu: "સ્પેર ટાયર, જેક, રસ્સી, ટોર્ચ" },
+  { en: "Small bag for shoes; no leather belts or wallets at Shreenathji", gu: "જૂતા માટે થેલી; શ્રીનાથજીમાં ચામડાની વસ્તુ નહીં" }
+];
+
+// Hotel options for Sagar to pick from. Pins are approximate (placed near the temple);
+// the Google Maps button searches the exact hotel. Prices are listing prices on 19 Dec 2026.
+window.HOTELS = [
+  { id: "h-sal-1", night: "2027-01-14", temple: "salasar", n: 1, name: "Hotel Parmeshwari", lat: 27.7262, lng: 74.7082,
+    dist: "Steps from temple", price: "₹3,500 (2 guests) · from ₹4,000", phone: "8955277511", parking: "Free", family: "Ask for 4-bed / 2 rooms", rating: "High (trip.com FAQ)", src: "https://mykhatutrip.com/hotel/hotel-parmeshwari-book-in-salasar" },
+  { id: "h-sal-2", night: "2027-01-14", temple: "salasar", n: 2, name: "Hotel Sunshine", lat: 27.7276, lng: 74.7098,
+    dist: "Opposite temple", price: "Not listed", phone: "9929279999", parking: "Not listed", family: "Not listed", rating: "6.8/10 (19)", src: "https://nz.trip.com/hotels/salasar-hotel-detail-22804874/hotel-sunshine" },
+  { id: "h-sal-3", night: "2027-01-14", temple: "salasar", n: 3, name: "Agastya Vilas Resort", lat: 27.7290, lng: 74.7120,
+    dist: "5 min walk", price: "Not listed", phone: "9355155163", parking: "Free", family: "Not listed", rating: "6.0/10 (2)", src: "https://ph.trip.com/hotels/salasar-hotel-detail-129268076/agastya-vilas-resort" },
+  { id: "h-san-1", night: "2027-01-15", temple: "sanwariya", n: 1, name: "Hotel Sawariya Sarkar", lat: 24.7200, lng: 74.3815,
+    dist: "300-450 m", price: "AC 4-bed ₹2,200 + ₹440 tax", phone: "9725808882 (booking site)", parking: "Yes", family: "4-bed room", rating: "-", src: "https://spottygo.com/hotel-sanwariya-sarkar-mandfiya-sawariya-sethji.html" },
+  { id: "h-san-2", night: "2027-01-15", temple: "sanwariya", n: 2, name: "Hotel Utsav Palace", lat: 24.7160, lng: 74.3830,
+    dist: "350 m", price: "From ₹1,500 + tax", phone: "", parking: "Yes", family: "Yes", rating: "-", src: "https://yatradham.org/yatradham-destinations/rajasthan/bhadsora.html" },
+  { id: "h-san-3", night: "2027-01-15", temple: "sanwariya", n: 3, name: "Hotel Dwarkadhish", lat: 24.7240, lng: 74.3760,
+    dist: "1.5 km", price: "From ₹1,500 + tax", phone: "", parking: "Yes", family: "AC 4-bed", rating: "-", src: "https://yatradham.org/yatradham-destinations/rajasthan/bhadsora.html" },
+  { id: "h-nat-1", night: "2027-01-16", temple: "shreenathji", n: 1, name: "Hotel Dwarika by Vrinda", lat: 24.9310, lng: 73.8232,
+    dist: "2 min walk", price: "About ₹3,900", phone: "9119229337", parking: "Yes", family: "Family room", rating: "10/10 (40)", src: "https://nz.trip.com/hotels/nathdwara-hotel-detail-57346984/hotel-dwarika-by-vrinda" },
+  { id: "h-nat-2", night: "2027-01-16", temple: "shreenathji", n: 2, name: "Radisson Hotel Nathdwara", lat: 24.9230, lng: 73.8120,
+    dist: "1.6 km", price: "About ₹4,600", phone: "02953235000", parking: "Free", family: "Family room (3) or 2 rooms", rating: "9.2/10", src: "https://www.radissonhotels.com/en-us/hotels/radisson-nathdwara" },
+  { id: "h-nat-3", night: "2027-01-16", temple: "shreenathji", n: 3, name: "Shree Vallabh Vilas Lords Plaza (pure veg)", lat: 24.9285, lng: 73.8245,
+    dist: "About 300 m", price: "About ₹7,000 (over budget)", phone: "8527831777", parking: "Free valet", family: "Suites only", rating: "8.8/10 (60)", src: "https://ph.trip.com/hotels/nathdwara-hotel-detail-49807431/shree-vallabh-vilas-lords-plaza-nathdwara-pure-veg" },
+  { id: "h-dak-1", night: "2027-01-17", temple: "dakor", n: 1, name: "Hotel Adarsh Palace", lat: 22.7538, lng: 73.1500,
+    dist: "1 min from temple", price: "From ₹1,940", phone: "", parking: "Free", family: "Not listed", rating: "4.4/5 (old reviews)", src: "https://www.tripadvisor.com/Hotel_Review-g1978160-d12381201-Reviews-Hotel_Adarsh_Palace-Dakor_Kheda_District_Gujarat.html" },
+  { id: "h-dak-2", night: "2027-01-17", temple: "dakor", n: 2, name: "Hotel Raj Palace", lat: 22.7500, lng: 73.1530,
+    dist: "About 1 km", price: "Not listed", phone: "8238022333", parking: "Not listed", family: "Not listed", rating: "No reviews", src: "https://id.trip.com/hotels/dakor-hotel-detail-22783841/hotel-raj-palace" }
+];
+
+// Speed limits for cars (MoRTH 2018 notification; state or local signs can be lower).
+window.SPEED = [
+  { en: "Expressway (Vadodara–Ahmedabad)", gu: "એક્સપ્રેસવે (વડોદરા–અમદાવાદ)", kmh: "100" },
+  { en: "4-lane+ national highway (NH48)", gu: "4-લેન+ નેશનલ હાઇવે (NH48)", kmh: "100" },
+  { en: "Other highways and state roads", gu: "અન્ય હાઇવે અને સ્ટેટ રોડ", kmh: "70-80" },
+  { en: "Towns, ghats, near temples", gu: "શહેર, ઘાટ, મંદિર પાસે", kmh: "40-50" }
+];
