@@ -477,7 +477,7 @@ function initMap() {
   g("route"); g("temples"); g("photo"); g("food"); g("fuel"); g("parking"); g("ghats"); g("extra"); g("hazards");
   hotelLayer = g("hotels"); checkLayer = g("checkins");
 
-  add("temples", [TRIP.home.lat, TRIP.home.lng], pinIcon("🏠", "home"), () => toast(L(TRIP.home.name)), 0, L(TRIP.home.name).split(",").slice(-2).join(",").trim(), true);
+  add("temples", [TRIP.home.lat, TRIP.home.lng], pinIcon("🏠", "home"), () => sheet(h("div", null, h("div", { class: "title-xl" }, "🏠 " + L(TRIP.home.name)), h("div", { class: "row" }, ext(gdir(TRIP.home.lat, TRIP.home.lng), "🧭 " + t("navigate"), "btn"), ext(gmap(TRIP.home.lat, TRIP.home.lng), "🗺️ Google Maps", "btn line")))), 0, L(TRIP.home.name).split(",").slice(-2).join(",").trim(), true);
   TEMPLES.forEach(tp => add("temples", [tp.lat, tp.lng], pinIcon(tp.emoji), () => templeSheet(tp), 900, L(tp.name), true));
   PHOTO.forEach(ph => add("photo", [ph.lat, ph.lng], pinIcon(String(ph.n), "ph sm"), () => photoSheet(ph), 500, `${ph.n}. ${L(ph.name)}`));
   EXTRA_TEMPLES.forEach(x => add("extra", [x.lat, x.lng], pinIcon("🛕", "extra sm"), () => extraSheet(x), 0, L(x.name)));
@@ -662,6 +662,7 @@ function templeSheet(tp) {
     heroPhoto(tp.wiki, tp.emoji + " " + (date ? fmtDay(date, { weekday: "long", day: "numeric", month: "short" }) : ""), L(tp.name), L(tp.place)),
     h("div", { class: "row", style: "margin-bottom:14px" },
       ext(gdir(tp.lat, tp.lng), "🧭 " + t("navigate"), "btn"),
+      ext(gname(L(tp.name), L(tp.place)), "🗺️ Google Maps", "btn line"),
       ext(gnear("parking", tp.lat, tp.lng), "🅿️ " + t("parking"), "btn line"),
       tp.contact ? h("a", { class: "btn line", href: "tel:" + tel(tp.contact) }, "📞 Temple office") : null,
       hotels.length ? h("button", { class: "btn gold", onclick: () => hotelsSheet(hotels[0].night) }, "🏨 " + hotels.length) : null),
@@ -759,8 +760,9 @@ function hazardCard(z) {
 }
 function hazardSheet(z) {
   sheet(h("div", null, hazardCard(z),
-    h("div", { class: "row" }, z.lat ? ext(gmap(z.lat, z.lng), "🗺️ Google Maps", "btn line") : null,
+    h("div", { class: "row" }, ext(z.lat ? gmap(z.lat, z.lng) : gmap(z.line[0][0], z.line[0][1]), "🗺️ Google Maps", "btn line"),
       h("button", { class: "btn line", onclick: () => { closeSheet(); roadSheet(); } }, "🛣️ " + t("roadGuide"))),
+    h("div", { class: "row" }, ext(gmap(c.line[0][0], c.line[0][1]), "🗺️ Start in Google Maps", "btn line"), ext(gmap(c.line[c.line.length - 1][0], c.line[c.line.length - 1][1]), "🗺️ End in Google Maps", "btn line")),
     h("h3", null, t("speedLimits")), h("div", { class: "card" }, kvTable(SPEED.map(s => [L(s), s.kmh + " km/h"])))));
 }
 function cautionSheet(c) {
