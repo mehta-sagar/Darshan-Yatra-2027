@@ -1,0 +1,66 @@
+import SwiftUI
+import CoreLocation
+
+struct FinderSettingsView: View {
+    @EnvironmentObject var family: FamilyFinder
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(footer: Text(L.t("shareAuto"))) {
+                    Toggle(isOn: Binding(get: { family.sharing }, set: { family.setSharing($0) })) {
+                        Label(L.t("share"), systemImage: "location.fill")
+                    }
+                    .disabled(!family.identity.hasCloud)
+                    if !family.identity.hasCloud {
+                        Text(L.t("noSync")).font(.footnote).foregroundColor(.orange)
+                    }
+                    if family.sharing && LocationService.shared.status != .authorizedAlways {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(L.t("needAlways")).font(.footnote).foregroundColor(Theme.muted)
+                            Button(L.t("openSettings")) {
+                                if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                            }
+                        }
+                    }
+                }
+
+                if family.identity.me.isEmpty {
+                    Section(footer: Text(L.t("setName"))) {
+                        TextField(L.t("yourName"), text: $family.localName)
+                            .textContentType(.givenName)
+                    }
+                }
+
+                if family.identity.familyCode.isEmpty {
+                    Section(footer: Text(L.t("familyWordBody"))) {
+                        TextField(L.t("familyWord"), text: $family.familyWord)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
+                }
+
+                Section(L.t("thisPhone")) {
+                    Label(family.capability.label, systemImage: family.capability == .none ? "xmark.circle" : "checkmark.seal.fill")
+                    Label(authText, systemImage: "location.circle")
+                }
+            }
+            .navigationTitle(L.t("settings"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button(L.t("done")) { dismiss() } }
+            }
+        }
+        .tint(Theme.saffron)
+    }
+
+    private var authText: String {
+        switch LocationService.shared.status {
+        case .authorizedAlways: return "Location: Always"
+        case .authorizedWhenInUse: return "Location: While using the app"
+        case .denied, .restricted: return "Location: Off"
+        default: return "Location: Not asked yet"
+        }
+    }
+}

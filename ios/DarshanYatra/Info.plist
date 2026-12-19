@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSNearbyInteractionUsageDescription</key>
+	<string>Shows the exact distance and direction to your family when they are close by.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Finds family phones nearby, even with no mobile signal.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_yatra-find._tcp</string>
+		<string>_yatra-find._udp</string>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>On iPhone 14 the camera helps point the arrow to your family member. Photos are not taken or saved.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Lets you add trip photos to the family journal.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Shows where you are on the trip map and helps your family find you.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>During the trip (13 to 18 Jan) your family can see where you are, even when the app is closed.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+		<string>nearby-interaction</string>
+	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Darshan Yatra</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>darshanyatra</string>
+			</array>
+		</dict>
+	</array>
+	<key>WKAppBoundDomains</key>
+	<array>
+		<string>mehta-sagar.github.io</string>
+	</array>
+	<key>UIStatusBarStyle</key>
+	<string>UIStatusBarStyleDarkContent</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+</dict>
+</plist>
