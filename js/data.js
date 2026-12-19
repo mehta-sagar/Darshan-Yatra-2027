@@ -438,3 +438,172 @@ window.SCAMS = {
     { en: "Without FASTag you pay double toll. Keep ₹4,000+ balance.", gu: "ફાસ્ટેગ વગર બમણો ટોલ. ₹4,000+ બેલેન્સ રાખો." }
   ]
 };
+
+// Road hazards on the route (approximate pins). kind: accident | traffic | cattle | works.
+// "src" = a news or official report; "general: true" = common road knowledge, no specific report.
+window.HAZARDS = [
+  { kind: "traffic", lat: 21.618, lng: 73.012, approx: true, leg: "dakor-home",
+    name: { en: "Amlekhadi bridge, Ankleshwar (NH48)", gu: "આમલાખાડી પુલ, અંકલેશ્વર (NH48)" },
+    t: { en: "Narrow bridge and bad road; about 5 km queues on the Vadodara → Surat side (Jul 2025). Matters on the way home, 18 Jan.", gu: "સાંકડો પુલ, ખરાબ રસ્તો; વડોદરા → સુરત બાજુ આશરે 5 કિમી લાઇન (જુલાઈ 2025). 18 જાન્યુ. પાછા ફરતાં." },
+    src: "https://deshgujarat.com/2025/07/23/bottlenecks-on-ahmedabad-mumbai-national-highway-continue-to-create-traffic-jams/" },
+  { kind: "traffic", lat: 22.245, lng: 73.196, approx: true, leg: "both",
+    name: { en: "Jambuva bridge & Varnama–Tarsali, Vadodara", gu: "જાંબુવા પુલ અને વરણામા–તરસાલી, વડોદરા" },
+    t: { en: "Potholes caused 1 km+ jams and 2-hour waits (Jun-Jul 2025). At 3 AM it should be clear; on 18 Jan midday allow 30-60 min extra.", gu: "ખાડાને કારણે 1 કિમી+ જામ, 2 કલાક રાહ (2025). રાત્રે 3 વાગ્યે ખાલી; 18 જાન્યુ. બપોરે 30-60 મિનિટ વધારે." },
+    src: "https://deshgujarat.com/2025/06/26/massive-traffic-jam-on-ahmedabad-mumbai-highway-near-jambuva-bridge/" },
+  { kind: "accident", line: [[22.33, 73.17], [22.69, 72.86], [22.97, 72.62]], km: 93, leg: "home-salasar",
+    name: { en: "Vadodara–Ahmedabad Expressway: night crashes into parked trucks", gu: "વડોદરા–અમદાવાદ એક્સપ્રેસવે: રાત્રે ઊભા ટ્રકમાં અથડામણ" },
+    t: { en: "10 people died near Nadiad when a car hit a stationary tanker/trailer. You drive this at 2-4 AM: stay in the right lane only to overtake, watch for parked trucks with no lights, driver swap if sleepy. NHAI lists 6 high-fatality zones on parallel NH48.", gu: "નડિયાદ પાસે ઊભા ટેન્કરમાં કાર અથડાતાં 10નાં મોત. તમે 2-4 AM અહીં હશો: લાઇટ વગરના ઊભા ટ્રક પર ધ્યાન, ઊંઘ આવે તો ડ્રાઇવર બદલો." },
+    src: "https://newsonair.gov.in/gujarat-at-least-10-killed-in-road-accident-near-nadiad-after-car-rams-into-stationary-tanker" },
+  { kind: "accident", line: [[23.60, 72.97], [23.64, 73.15], [23.69, 73.39]], km: 45, leg: "both",
+    name: { en: "Himmatnagar–Shamlaji (Ahmedabad–Udaipur highway)", gu: "હિંમતનગર–શામળાજી (અમદાવાદ–ઉદયપુર હાઇવે)" },
+    t: { en: "Fatal bus-car crash in Sabarkantha (6 died). Villagers have blocked this road before, causing 5 km jams (May 2024). Heavy truck traffic day and night.", gu: "સાબરકાંઠામાં બસ-કાર અકસ્માત (6 મોત). ગ્રામજનોએ રસ્તો રોકતાં 5 કિમી જામ (મે 2024). દિવસ-રાત ભારે ટ્રક." },
+    src: "https://deshgujarat.com/2024/05/24/5-km-long-traffic-jam-as-villagers-on-rampage-block-himmatnagar-shamlaji-national-highway/" },
+  { kind: "accident", lat: 23.985, lng: 73.585, approx: true, leg: "both",
+    name: { en: "Kherwara danger zones (Khandi Obri, Banjaria, bus stand, Badla)", gu: "ખેરવાડા જોખમી સ્થળો (ખાંડી ઓબરી, બંજારિયા, બસ સ્ટેન્ડ, બડલા)" },
+    t: { en: "Listed by Udaipur district as danger zones. Slow down through Kherwara town and at Rishabhdev's first turn.", gu: "ઉદયપુર જિલ્લાએ જોખમી જાહેર કર્યાં. ખેરવાડા અને ઋષભદેવના પહેલા વળાંકે ધીમે." },
+    src: "https://udaipurtimes.com/administration/53-danger-zones-in-udaipur-district-speed-breakers-and/c74416-w2859-cid111653-s10702.htm" },
+  { kind: "accident", lat: 24.072, lng: 73.690, approx: true, leg: "both",
+    name: { en: "Rishabhdev: first turn", gu: "ઋષભદેવ: પહેલો વળાંક" },
+    t: { en: "District danger zone on the ghat section. Keep 40-50 km/h.", gu: "ઘાટ વિભાગમાં જોખમી સ્થળ. 40-50 કિમી/ક." },
+    src: "https://udaipurtimes.com/administration/53-danger-zones-in-udaipur-district-speed-breakers-and/c74416-w2859-cid111653-s10702.htm" },
+  { kind: "accident", lat: 24.535, lng: 73.700, approx: true, leg: "both",
+    name: { en: "Balicha junction, Udaipur bypass", gu: "બાલીચા જંક્શન, ઉદયપુર બાયપાસ" },
+    t: { en: "U-turning vehicles from roadside dhabas and a blind sharp turn from Pratap Nagar side. Crashes are frequent; go slow.", gu: "ઢાબાથી U-ટર્ન લેતાં વાહનો અને આંધળો વળાંક. ધીમે ચલાવો." },
+    src: "https://udaipurtimes.com/around-town/accident-prone-debari-and-balicha/cid15941663.htm" },
+  { kind: "accident", lat: 24.600, lng: 73.795, approx: true, leg: "both",
+    name: { en: "Debari crossroads (Udaipur–Chittorgarh)", gu: "દેબારી ચોકડી (ઉદયપુર–ચિત્તોડગઢ)" },
+    t: { en: "Risky merge with the Pindwara highway and fast downhill traffic. A tanker crash happened here.", gu: "પિંડવાડા હાઇવે સાથે જોખમી જોડાણ, ઢાળ પર ઝડપી વાહનો." },
+    src: "https://udaipurtimes.com/around-town/accident-prone-debari-and-balicha/cid15941663.htm" },
+  { kind: "accident", lat: 24.625, lng: 73.885, approx: true, leg: "both",
+    name: { en: "Dabok zones (Ghanoli, Bhutpura, Daroli)", gu: "ડબોક વિસ્તાર (ઘાનોલી, ભૂતપુરા, દરોલી)" },
+    t: { en: "District danger zones near Udaipur airport on the Chittorgarh road.", gu: "ઉદયપુર એરપોર્ટ પાસે ચિત્તોડ રોડ પર જોખમી સ્થળો." },
+    src: "https://udaipurtimes.com/administration/53-danger-zones-in-udaipur-district-speed-breakers-and/c74416-w2859-cid111653-s10702.htm" },
+  { kind: "accident", line: [[24.62, 73.88], [24.66, 74.13], [24.71, 74.38], [24.88, 74.62]], km: 93, leg: "both",
+    name: { en: "Udaipur–Chittorgarh 4-lane: illegal median cuts", gu: "ઉદયપુર–ચિત્તોડગઢ: ગેરકાયદે ડિવાઇડર કટ" },
+    t: { en: "About 50 illegal cuts (Mangalwad, Bhadsoda, near hotels and pumps) let vehicles cross suddenly; some were closed. Container crash killed 2. Expect wrong-side bikes and tractors.", gu: "આશરે 50 ગેરકાયદે કટ (મંગલવાડ, ભાદસોડા). અચાનક ક્રોસ કરતાં વાહનો, ઊંધી દિશામાં બાઇક-ટ્રેક્ટર." },
+    src: "https://udaipurtimes.com/news/unauthorized-cuts-on-udaipur-chittor-highway/cid15954775.htm" },
+  { kind: "accident", lat: 24.690, lng: 73.735, approx: true, leg: "both",
+    name: { en: "Sukher: first turn of Chirwa tunnel (Udaipur–Nathdwara)", gu: "સુખેર: ચિરવા ટનલનો પહેલો વળાંક" },
+    t: { en: "District danger zone. A truck fell into a gorge on the Udaipur highway in Jan 2026. Slow down before the tunnel.", gu: "જોખમી સ્થળ. ટનલ પહેલાં ધીમે." },
+    src: "https://udaipurtimes.com/administration/53-danger-zones-in-udaipur-district-speed-breakers-and/c74416-w2859-cid111653-s10702.htm" },
+  { kind: "traffic", lat: 26.585, lng: 74.86, approx: true, general: true, leg: "both",
+    name: { en: "Kishangarh junction: heavy trucks", gu: "કિશનગઢ જંક્શન: ભારે ટ્રક" },
+    t: { en: "Marble trucks and the Jaipur–Ajmer junction make this busy at all hours. Overtake only on clear straights.", gu: "માર્બલ ટ્રક અને જયપુર–અજમેર જંક્શન. સ્પષ્ટ સીધા રસ્તે જ ઓવરટેક." } },
+  { kind: "cattle", line: [[27.72, 74.72], [27.60, 75.00], [27.36, 75.40]], km: 100, general: true, leg: "salasar-khatu",
+    name: { en: "Salasar → Khatu: cattle, tractors, fog", gu: "સાલાસર → ખાટુ: ઢોર, ટ્રેક્ટર, ધુમ્મસ" },
+    t: { en: "Two-lane village road. Stray cattle and slow tractors, often in morning fog. 50-60 km/h.", gu: "બે-લેન ગામડાનો રસ્તો. ઢોર અને ટ્રેક્ટર, સવારે ધુમ્મસ. 50-60 કિમી/ક." } },
+  { kind: "traffic", lat: 27.362, lng: 75.398, approx: true, general: true, leg: "salasar-khatu",
+    name: { en: "Khatu town: pilgrim crowds and parking jams", gu: "ખાટુ ગામ: ભીડ અને પાર્કિંગ જામ" },
+    t: { en: "Weekends and Ekadashi bring huge crowds. Park in the official lots outside town and walk.", gu: "શનિ-રવિ અને એકાદશીએ ભારે ભીડ. બહારના પાર્કિંગમાં ગાડી મૂકો." } },
+  { kind: "cattle", line: [[24.72, 74.38], [24.80, 74.05], [24.93, 73.82]], km: 110, general: true, leg: "sanwariya-shreenathji",
+    name: { en: "Sanwariya → Mavli → Nathdwara: cattle and village crossings", gu: "સાંવરિયા → માવલી → નાથદ્વારા: ઢોર અને ગામ" },
+    t: { en: "State road through villages. Cattle, school buses and speed breakers. Daylight drive is planned.", gu: "ગામડામાંથી રસ્તો. ઢોર, સ્કૂલ બસ, બમ્પ. દિવસે મુસાફરી." } },
+  { kind: "traffic", lat: 24.929, lng: 73.818, approx: true, general: true, leg: "sanwariya-shreenathji",
+    name: { en: "Nathdwara old town: narrow lanes", gu: "નાથદ્વારા જૂનું ગામ: સાંકડી ગલીઓ" },
+    t: { en: "Cars can't reach the temple. Park at the hotel or the parking lot and walk.", gu: "ગાડી મંદિર સુધી ન જાય. હોટેલ/પાર્કિંગમાં મૂકી ચાલો." } },
+  { kind: "traffic", lat: 22.753, lng: 73.150, approx: true, general: true, leg: "shreenathji-dakor",
+    name: { en: "Dakor town: narrow lanes near temple", gu: "ડાકોર: મંદિર પાસે સાંકડી ગલીઓ" },
+    t: { en: "Park near Gomti lake and walk. Purnima days are very crowded.", gu: "ગોમતી તળાવ પાસે પાર્ક કરી ચાલો. પૂનમે ભારે ભીડ." } }
+];
+
+// Must-do at each place: rituals, prasad, food, what to buy, local tips.
+window.MUSTDO = {
+  salasar: [
+    { en: "🔔 Attend Mangla aarti (5:30 AM) — the most peaceful darshan of the day" },
+    { en: "🥥 Tie a coconut with red cloth and mauli on the old Khejdi tree for a wish (mannat)" },
+    { en: "🔥 See Mohandas ji's dhuni, said to have burned since the temple's founding" },
+    { en: "🛕 Anjani Mata temple, about 2 km (mother of Hanuman ji)" },
+    { en: "🍯 Offer churma / savamani prasad with a receipt from the temple counter" },
+    { en: "🛍️ Buy: Balaji photos, sindoor, red chunri, laddu prasad from the temple lane" }
+  ],
+  khatu: [
+    { en: "🚩 Carry a nishan (flag) the last ~1 km and offer it — the Khatu tradition" },
+    { en: "💧 Dip or touch water at Shyam Kund, where the head of Barbarik was found" },
+    { en: "🌹 Offer a gulab (rose) garland and itra (perfume)" },
+    { en: "🌳 Walk through Shyam Bagichi (temple garden) after darshan" },
+    { en: "📿 Say 'Haare ka Sahara, Baba Shyam hamara' with the crowd" },
+    { en: "🛍️ Buy: Shyam baba photos, nishan, mor-pankh (peacock feather), churma prasad" }
+  ],
+  sanwariya: [
+    { en: "💰 Put an offering in the bhandar; many business families make Seth ji a 'partner'" },
+    { en: "🙏 Night darshan on arrival and again early morning" },
+    { en: "🕉️ See the black-stone Krishna idol and the huge new temple complex" },
+    { en: "🍛 Eat at the temple bhojanshala if open (simple, cheap, pure veg)" },
+    { en: "🏰 Optional: Chittorgarh Fort is 40 km (photo spot 4)" }
+  ],
+  shreenathji: [
+    { en: "🌅 Mangla darshan (very early, very crowded) and calmer Shringar / Gwal" },
+    { en: "🍮 Buy thor, mathdi and other prasad only from the temple's own counter" },
+    { en: "🐘 Ganesh Tekri hill and the 369 ft Statue of Belief (lift to the gallery)" },
+    { en: "🎨 Buy a pichwai painting or meenakari work in the bazaar (bargain politely)" },
+    { en: "🥛 Try rabdi and kachori in the market near the temple" },
+    { en: "🚗 Kankroli Dwarkadhish (17 km) and Rajsamand lake ghats if time allows" },
+    { en: "📵 No phones, cameras or leather inside: leave them in the hotel" }
+  ],
+  dakor: [
+    { en: "🧈 Offer makhan-mishri bhog to Ranchhodraiji" },
+    { en: "🌊 Walk around Gomti lake and its ghats" },
+    { en: "🍘 Eat Dakor's famous gota (fried snack) near the temple" },
+    { en: "🛕 Small Laxmiji temple near the main temple (verify on site)" },
+    { en: "🛍️ Buy: gota flour packs, prasad, Krishna idols and photo frames" }
+  ],
+  home: []
+};
+
+// "Where to do what" and VIP / booking facts per temple. Sourced where a link is given; others are general.
+window.GUIDE = {
+  salasar: {
+    where: [
+      { en: "🚗 Park in the paid public lots on the approach road; avoid shops offering 'free parking'." },
+      { en: "👟 Leave shoes at the free shoe stand by the main gate (or in the car)." },
+      { en: "🥥 Coconut, mauli and prasad: shops on the temple lane. Savamani / churma bhog: temple counter, ask for a receipt." },
+      { en: "🌳 Khejdi tree (coconut tying) and Mohandas ji's dhuni are inside the complex." }
+    ],
+    vip: [{ k: "Paid / VIP darshan", v: "None found — free" }],
+    phones: [], booking: []
+  },
+  khatu: {
+    where: [
+      { en: "🚗 Big days: light vehicles were sent to the '52 Bigha' parking via Shahpura (NH-52); the Reengus road can be closed to cars. Normal days: parking lots near Toran Dwar.", src: "https://develop.patrika.com/en/special-news/good-news-khatu-shyams-birthday-approaches-darshan-and-other-rules-changed-in-khatu-20050692" },
+      { en: "🎒 Only prasad may be carried inside. Leave bags in the car or hotel.", src: "https://www.indiatvnews.com/lifestyle/travel/khatu-shyam-ji-how-to-reach-temple-best-routes-nearest-railway-station-travel-tips-and-guide-2025-08-22-1004653" },
+      { en: "🚩 Buy the nishan near Toran Dwar and walk the last ~1 km with it." },
+      { en: "💧 Shyam Kund is a short walk from the temple." }
+    ],
+    vip: [{ k: "Paid VIP pass", v: "None — scam if sold" }, { k: "Protocol darshan", v: "Officials only, written recommendation" }, { k: "Free slot booking", v: "shrishyamdarshan.in (check if needed)" }],
+    phones: [["Temple committee", "01576231182"]],
+    booking: [["Live darshan & info", "https://www.khatu.in/en"]]
+  },
+  sanwariya: {
+    where: [
+      { en: "🚗 Large parking at the temple complex." },
+      { en: "👟 Shoe stand and drinking water on site." },
+      { en: "💰 Bhandar (donation box) inside; prasad counter near the exit." }
+    ],
+    vip: [{ k: "Paid / VIP darshan", v: "None found — free" }],
+    phones: [], booking: []
+  },
+  shreenathji: {
+    where: [
+      { en: "🚗 Cars can't reach the temple. Park at your hotel or the Nathdwara parking lot and walk." },
+      { en: "📵 Phones, cameras and leather are not allowed: leave them at the hotel (simplest) or the paid deposit counters near the entry." },
+      { en: "👵 Age 60+: a dedicated senior-citizen line with seating and assistance was started in Oct 2025, for Mangla and Rajbhog too.", src: "https://www.tirthayatra.org/srinathji-temple-introduces-simplified-darshan-facility-for-senior-citizens/" },
+      { en: "🚶 Men and women queue separately; agree a meeting point outside before you split." },
+      { en: "🍮 Prasad (thor, mathdi): the temple's own prasad counter only, with a receipt." },
+      { en: "🏢 Bhog / manorath booking: temple board office opposite Risala Chowk." }
+    ],
+    vip: [{ k: "Regular darshan", v: "Free" }, { k: "Aarti darshan (online)", v: "~₹350" }, { k: "'VIP' per person", v: "₹300-500 (confirm)" }, { k: "Special entry, 5 people", v: "₹1,100 (confirm)" }, { k: "Mangal bhog", v: "~₹2,080" }, { k: "Shayan bhog", v: "~₹1,680" }],
+    phones: [["Temple board", "02953233484"], ["Temple board (2)", "02953232482"]],
+    booking: [["Official site: Darshan / Bhog booking", "https://www.nathdwaratemple.org"]]
+  },
+  dakor: {
+    where: [
+      { en: "🚗 Park near Gomti lake and walk the narrow lanes to the temple." },
+      { en: "👟 Shoe stands at the temple entrance." },
+      { en: "🧈 Makhan-mishri and bhog seva: temple office." }
+    ],
+    vip: [{ k: "VIP close darshan (Aug 2023)", v: "₹500 / person" }, { k: "Men in ladies' queue (Aug 2023)", v: "₹250" }, { k: "Status", v: "Protested in 2023 — confirm if still running" }],
+    vipSrc: "https://deshgujarat.com/2023/08/26/hindu-organizations-and-sarpanches-protest-against-vip-darshan-fee-at-dakor-mandir/",
+    phones: [],
+    booking: [["Live darshan (Govt. Utsav portal)", "https://utsav.gov.in/view-darshan/shri-ranchhodraiji-live-darshan-2"]]
+  }
+};

@@ -1,6 +1,8 @@
 import { local, openCloud, parseConfig, newId } from "./store.js";
 
 const { TRIP, TEMPLES, LEGS, CAUTIONS, STOPS, DAYS, PACKING, SOS, HOTELS, SPEED, PHOTO, EXTRA_TEMPLES, SCAMS, I18N } = window;
+const HAZARDS = window.HAZARDS || [];
+const HZ = { accident: ["💥", "#D32F2F", "Accident-prone"], traffic: ["🚦", "#F57C00", "Heavy traffic / jams"], cattle: ["🐄", "#7A8B2E", "Cattle & village road"], works: ["🚧", "#F9A825", "Road works"] };
 
 // ---------- state ----------
 const OLD_TABS = { map: "trip", plan: "trip", temples: "places", family: "money" };
@@ -306,14 +308,17 @@ function viewTrip() {
   const wrap = h("div");
   wrap.append(h("div", { id: "map" }));
   const chips = [["all", "✨ " + t("all")], ["temples", "🛕 " + t("temples")], ["hotels", "🏨 " + t("hotelsOpts")], ["photo", "📸 " + t("photoSpots")],
-    ["food", "🍽️ " + t("food")], ["fuel", "⛽ " + t("fuel")], ["parking", "🅿️ " + t("parkingChip")], ["ghats", "⛰️ " + t("ghatsChip")], ["extra", "🛕 " + t("extraTemples")]];
+    ["food", "🍽️ " + t("food")], ["fuel", "⛽ " + t("fuel")], ["parking", "🅿️ " + t("parkingChip")], ["hazards", "💥 Accident & traffic"], ["ghats", "⛰️ " + t("ghatsChip")], ["extra", "🛕 " + t("extraTemples")]];
   wrap.append(h("div", { class: "chips-bar" }, chips.map(([k, lab]) => h("button", { class: "chip-f" + (S.filter === k ? " on" : ""), "data-f": k, onclick: () => setFilter(k) }, lab))));
-  wrap.append(h("div", { class: "legend" },
+  wrap.append(h("div", { class: "legend" + (localStorage.getItem("legend") === "1" ? "" : " closed"), onclick: e => { const el = e.currentTarget; el.classList.toggle("closed"); localStorage.setItem("legend", el.classList.contains("closed") ? "0" : "1"); } },
+    h("b", { class: "lg-h" }, "ⓘ Legend"),
     h("span", null, h("i", { style: `background:${ROUTE_COL.go}` }), "Going"),
     h("span", null, h("i", { style: `background:${ROUTE_COL.back}` }), "Return"),
     h("span", null, h("i", { style: "background:#6D3B16" }), "Hills"),
     h("span", null, h("i", { style: "background:#7E8C96" }), "Fog"),
-    h("span", null, h("i", { style: "background:#D32F2F" }), "Caution")));
+    h("span", null, h("i", { style: "background:#D32F2F" }), "Accident-prone"),
+    h("span", null, h("i", { style: "background:#F57C00" }), "Traffic"),
+    h("span", null, h("i", { style: "background:#7A8B2E" }), "Cattle")));
   wrap.append(h("div", { class: "map-fab" },
     h("button", { title: t("myLoc"), "aria-label": t("myLoc"), onclick: locateMe }, "📍"),
     h("button", { title: t("layers"), "aria-label": t("layers"), onclick: cycleBase }, "🗺️"),
@@ -469,7 +474,7 @@ function initMap() {
     }
     return m;
   };
-  g("route"); g("temples"); g("photo"); g("food"); g("fuel"); g("parking"); g("ghats"); g("extra");
+  g("route"); g("temples"); g("photo"); g("food"); g("fuel"); g("parking"); g("ghats"); g("extra"); g("hazards");
   hotelLayer = g("hotels"); checkLayer = g("checkins");
 
   add("temples", [TRIP.home.lat, TRIP.home.lng], pinIcon("🏠", "home"), () => toast(L(TRIP.home.name)), 0, L(TRIP.home.name).split(",").slice(-2).join(",").trim(), true);
@@ -481,11 +486,19 @@ function initMap() {
     add(k, [s.lat, s.lng], pinIcon(typeIcon[s.type] || "📍", k + " sm"), () => stopSheet(s), 300, L(s.name).split(",")[0]);
   });
   const colors = { hill: "#6D3B16", warn: "#D32F2F", fog: "#7E8C96" };
-  CAUTIONS.forEach(async c => {
+  CAUTIONS.filter(c => c.kind !== "warn").forEach(async c => {
     const line = window.L.polyline(await roadLine(c.line, "caution-v1-" + c.km + "-" + c.line[0].join()), { pane: "ghats", color: colors[c.kind], weight: 11, opacity: .8, dashArray: c.kind === "fog" ? "2 12" : null, lineCap: "round" });
     line.bindTooltip(`${c.kind === "hill" ? "⛰️" : c.kind === "fog" ? "🌫️" : "⚠️"} ${c.km} km · ${c.speed} km/h`, { permanent: true, direction: "center", className: "ghat-tip" });
     line.on("click", () => cautionSheet(c));
     line.addTo(layers.ghats);
+  });
+  HAZARDS.forEach(async z => {
+    const [ic, col] = HZ[z.kind];
+    if (z.line) {
+      const pl = window.L.polyline(await roadLine(z.line, "hz-v1-" + z.line[0].join() + z.kind), { pane: "ghats", color: col, weight: 9, opacity: .75, dashArray: z.kind === "cattle" ? "1 10" : "12 8", lineCap: "round" });
+      pl.bindTooltip(`${ic} ${z.km} km`, { permanent: true, direction: "center", className: "ghat-tip" });
+      pl.on("click", () => hazardSheet(z)); pl.addTo(layers.hazards);
+    } else add("hazards", [z.lat, z.lng], pinIcon(ic, "hz sm"), () => hazardSheet(z), 400, L(z.name).split(/[:(]/)[0].trim());
   });
   refreshHotelLayer(); refreshCheckins();
   drawRoute(layers.route);
@@ -499,7 +512,7 @@ function zoomCls() {
   const m = $("#map"); if (!m || !S.map) return;
   const z = S.map.getZoom();
   m.classList.toggle("hide-tips", z < 7);
-  m.classList.toggle("z-low", z < 9 && S.filter === "all");
+  m.classList.toggle("z-low", z < 8);
   m.classList.toggle("z-min", z < 6);
   m.classList.toggle("z-mid", z < 7);
 }
@@ -526,11 +539,11 @@ function applyFilter(fit) {
     route: true, checkins: true, temples: true,
     hotels: f === "hotels" || (f === "all" && z >= 10),
     photo: f === "all" || f === "photo", food: f === "all" || f === "food", fuel: f === "all" || f === "fuel",
-    parking: f === "parking" || (f === "all" && z >= 9), ghats: f === "all" || f === "ghats", extra: f === "all" || f === "extra"
+    parking: f === "parking" || (f === "all" && z >= 9), ghats: f === "all" || f === "ghats", hazards: f === "all" || f === "hazards", extra: f === "all" || f === "extra"
   };
   for (const [k, lay] of Object.entries(layers)) { const on = !!want[k]; if (on && !map.hasLayer(lay)) lay.addTo(map); if (!on && map.hasLayer(lay)) map.removeLayer(lay); }
   if (!fit) return;
-  const pts = { hotels: HOTELS, photo: PHOTO, food: STOPS.filter(s => s.type === "food" || s.type === "rest"), fuel: STOPS.filter(s => s.type === "fuel"), parking: STOPS.filter(s => s.type === "parking"), extra: EXTRA_TEMPLES, ghats: CAUTIONS.flatMap(c => c.line.map(p => ({ lat: p[0], lng: p[1] }))) }[f];
+  const pts = { hotels: HOTELS, photo: PHOTO, food: STOPS.filter(s => s.type === "food" || s.type === "rest"), fuel: STOPS.filter(s => s.type === "fuel"), parking: STOPS.filter(s => s.type === "parking"), extra: EXTRA_TEMPLES, hazards: HAZARDS.flatMap(z => z.line ? z.line.map(p => ({ lat: p[0], lng: p[1] })) : [z]), ghats: CAUTIONS.flatMap(c => c.line.map(p => ({ lat: p[0], lng: p[1] }))) }[f];
   if (pts && pts.length) { setSheet("small"); setTimeout(() => fitAll(pts.map(p => [p.lat, p.lng])), 280); }
   else if (f === "all" || f === "temples") fitAll();
 }
@@ -575,6 +588,8 @@ function legSheet(lg, i) {
     h("div", { class: "title-xl", style: "font-size:24px" }, `${L(a.name).split(",")[0]} → ${L(b.name)}`),
     h("div", { class: "card", style: "margin-top:10px" }, kvTable([["📏 Distance", lg.km + " km"], ["⏱ Drive time", "~" + lg.hrs + " h"], ["🚗 Average speed", "~" + Math.round(lg.km / lg.hrs) + " km/h"], ["⛽ Petrol", `~${Math.round(f.litres)} L · ${rupee(f.cost)}`], lg.viaNames ? ["🛣️ Via", L(lg.viaNames)] : null])),
     h("div", { class: "card" }, h("h2", null, "🚦 " + t("speedLimits")), kvTable(SPEED.map(x => [L(x), x.kmh + " km/h"]))),
+    (() => { const key = lg.from + "-" + lg.to, back = lg.to === "home" || lg.from === "shreenathji"; const hz = HAZARDS.filter(z => z.leg === key || (z.leg === "both" && (key === "home-salasar" || back || key === "khatu-sanwariya" || key === "sanwariya-shreenathji")) || (z.leg === "dakor-home" && key === "dakor-home"));
+      return hz.length ? h("div", null, h("h2", null, "💥 Accident & traffic spots"), hz.map(hazardCard)) : null; })(),
     cs.length ? h("div", null, h("h2", null, "⛰️ " + t("ghats")), cs.map(c => h("div", { class: "card" }, h("b", null, L(c.name)), h("div", { class: "row", style: "margin:6px 0" }, badge(`📏 ${c.km} km`, "grey"), badge(`🚦 ${c.speed} km/h`)), h("div", null, L(c.t))))) : null,
     h("div", { class: "row" }, ext(`https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lng}&destination=${b.lat},${b.lng}&travelmode=driving`, "🧭 Open in Google Maps", "btn"))));
 }
@@ -624,9 +639,13 @@ function nearSheet() {
 }
 function nearGrid(lat, lng) {
   const qa = (icon, label, q) => h("a", { class: "qa", href: gnear(q, lat, lng), target: "_blank", rel: "noopener" }, h("span", null, icon), label);
-  return h("div", { class: "grid3" }, qa("⛽", t("petrol"), "petrol pump"), qa("🍛", t("veg"), "pure veg family restaurant"), qa("🅿️", t("parking"), "parking"),
+  return h("div", null, h("div", { class: "row", style: "margin-bottom:8px" },
+      h("button", { class: "btn", style: "flex:1", onclick: () => aheadSheet("fuel") }, "⛽ Petrol ahead"),
+      h("button", { class: "btn", style: "flex:1", onclick: () => aheadSheet("food") }, "🍛 Food ahead")),
+    h("div", { class: "muted", style: "margin-bottom:8px" }, "“Ahead” shows only places still in front of you on the route. The tiles below search Google Maps around you."),
+    h("div", { class: "grid3" }, qa("⛽", t("petrol"), "petrol pump"), qa("🍛", t("veg"), "pure veg family restaurant"), qa("🅿️", t("parking"), "parking"),
     qa("🚻", t("toilet"), "clean public toilet"), qa("🏧", t("atm"), "ATM"), qa("🔧", t("mechanic"), "car mechanic"),
-    qa("🏥", t("hospital"), "hospital"), qa("👮", t("police"), "police station"), qa("☕", "Tea / cafe", "cafe"));
+    qa("🏥", t("hospital"), "hospital"), qa("👮", t("police"), "police station"), qa("☕", "Tea / cafe", "cafe")));
 }
 
 // ----- detail sheets -----
@@ -646,9 +665,18 @@ function templeSheet(tp) {
       ext(gnear("parking", tp.lat, tp.lng), "🅿️ " + t("parking"), "btn line"),
       tp.contact ? h("a", { class: "btn line", href: "tel:" + tel(tp.contact) }, "📞 Temple office") : null,
       hotels.length ? h("button", { class: "btn gold", onclick: () => hotelsSheet(hotels[0].night) }, "🏨 " + hotels.length) : null),
+    (window.MUSTDO || {})[tp.id] ? h("div", { class: "card", style: "box-shadow:inset 0 0 0 2px var(--gold-soft)" }, h("h2", null, "⭐ Must do here"), list(window.MUSTDO[tp.id])) : null,
     h("div", { class: "card" }, h("h2", null, "🕉️ " + t("timings")),
       h("div", null, h("b", null, t("openHours") + ": "), L(tp.open), " ", verifyBadge(tp.openVerify)),
       kvTable(tp.aarti.map(a => [a[0], a[1]]))),
+    (() => { const g = (window.GUIDE || {})[tp.id]; if (!g) return null; return h("div", null,
+      h("div", { class: "card", style: "box-shadow:inset 0 0 0 2px #E9D9FF" }, h("h2", null, "🎟️ VIP, prices & booking"),
+        kvTable(g.vip.map(x => [x.k, x.v])),
+        g.vipSrc ? h("a", { class: "badge grey", href: g.vipSrc, target: "_blank", rel: "noopener" }, "Source: " + new URL(g.vipSrc).hostname) : null,
+        g.phones.length ? h("div", { class: "row", style: "margin-top:10px" }, g.phones.map(([n, ph]) => h("a", { class: "btn sm", href: "tel:" + tel(ph) }, `📞 ${n}`))) : null,
+        g.booking.length ? h("div", { class: "row", style: "margin-top:8px" }, g.booking.map(([n, u]) => ext(u, "🔗 " + n))) : null),
+      h("div", { class: "card" }, h("h2", null, "📍 Where to do what"),
+        h("ul", { class: "clean" }, g.where.map(w => h("li", null, L(w), w.src && safeUrl(w.src) ? h("a", { href: w.src, target: "_blank", rel: "noopener", style: "font-size:12px" }, " [source]") : null))))); })(),
     h("div", { class: "card" }, h("h2", null, "🎟️ " + t("vip")), h("p", null, L(tp.vip)),
       tp.online ? h("p", null, h("b", null, t("online") + ": "), L(tp.online)) : null,
       h("h3", null, "⏰ " + t("bestTime")), h("p", null, L(tp.best)),
@@ -721,6 +749,20 @@ function stopSheet(s) {
     h("div", { class: "row" }, ext(gdir(s.lat, s.lng), "🧭 " + t("navigate"), "btn"), ext(gmap(s.lat, s.lng), "🗺️ Google Maps", "btn line"),
       ext(gnear(s.type === "fuel" ? "petrol pump" : s.type === "parking" ? "parking" : "pure veg family restaurant", s.lat, s.lng), "🔎 More nearby", "btn line"))));
 }
+function hazardCard(z) {
+  const [ic, col, lab] = HZ[z.kind];
+  return h("div", { class: "card", style: `box-shadow:inset 4px 0 0 ${col}` },
+    h("div", { class: "eyebrow", style: `color:${col}` }, ic + " " + lab + (z.km ? ` · ${z.km} km` : "")),
+    h("b", null, L(z.name)), h("p", { style: "margin:6px 0" }, L(z.t)),
+    h("div", { class: "row" }, z.general ? badge("General road knowledge", "grey") : null, approxBadge(z.approx || !!z.line),
+      safeUrl(z.src) ? h("a", { class: "badge grey", href: z.src, target: "_blank", rel: "noopener" }, "Source: " + new URL(z.src).hostname) : null));
+}
+function hazardSheet(z) {
+  sheet(h("div", null, hazardCard(z),
+    h("div", { class: "row" }, z.lat ? ext(gmap(z.lat, z.lng), "🗺️ Google Maps", "btn line") : null,
+      h("button", { class: "btn line", onclick: () => { closeSheet(); roadSheet(); } }, "🛣️ " + t("roadGuide"))),
+    h("h3", null, t("speedLimits")), h("div", { class: "card" }, kvTable(SPEED.map(s => [L(s), s.kmh + " km/h"])))));
+}
 function cautionSheet(c) {
   sheet(h("div", null,
     h("div", { class: "eyebrow" }, c.kind === "hill" ? "⛰️ Ghat / hills" : c.kind === "fog" ? "🌫️ Fog" : "⚠️ Caution"),
@@ -758,6 +800,80 @@ function checkinList() {
   return h("div", null, rows.map(r => h("div", { class: "exp" }, h("div", { class: "ico" }, "✅"),
     h("div", { class: "mid" }, h("div", null, r.near || `${r.lat}, ${r.lng}`), h("div", { class: "muted" }, `${r.by || ""} · ${new Date(r.at).toLocaleString(loc(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${r.note ? " · " + r.note : ""}`)),
     ext(gmap(r.lat, r.lng), "📍"), delBtn(() => S.store.remove("checkins", r.id)))));
+}
+
+
+// ================= AHEAD ON ROUTE (petrol / food) =================
+// Uses the road route, your live location and today's direction of travel: shows only places
+// still ahead of you and close to the road. Data: OpenStreetMap via Overpass, plus our planned stops.
+function routeFor(legs) {
+  const pts = [];
+  legs.forEach(lg => {
+    const a = place(lg.from), b = place(lg.to);
+    const c = JSON.parse(localStorage.getItem("route-v5-" + lg.from + "-" + lg.to) || "null") || [[a.lat, a.lng], ...lg.via, [b.lat, b.lng]];
+    pts.push(...c);
+  });
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + km(pts[i - 1], pts[i]));
+  return { pts, cum };
+}
+function nearestIdx(r, p, from = 0, to = r.pts.length) {
+  let bi = from, bd = 1e9;
+  for (let i = from; i < to; i++) { const d = km(p, r.pts[i]); if (d < bd) { bd = d; bi = i; } }
+  // where the road is used both ways, take the earliest pass (the trip goes out first)
+  for (let i = from; i < bi; i++) if (km(p, r.pts[i]) < bd + .5) return [i, bd];
+  return [bi, bd];
+}
+function todaysLegs(now) {
+  const d = DAYS.find(x => x.date === istDate(now));
+  const l = d ? legsForDay(d) : [];
+  return l.length ? l : LEGS;
+}
+async function aheadSheet(kind) {
+  const body = h("div", null, h("p", { class: "muted" }, t("locating")));
+  const label = kind === "fuel" ? "⛽ Petrol pumps ahead" : "🍛 Restaurants ahead";
+  sheet(h("div", null, h("div", { class: "title-xl", style: "font-size:26px" }, label),
+    h("p", { class: "muted" }, "Only places still ahead on your route and within 2 km of the road. Already-passed places and long detours are hidden."), body));
+  const pos = await new Promise(res => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => res([p.coords.latitude, p.coords.longitude]), () => res(null), { enableHighAccuracy: true, timeout: 10000 }) : res(null));
+  const now = new Date();
+  const r = routeFor(todaysLegs(now));
+  let me = pos, note = "";
+  if (!me) { const np = currentDay(now) && nextPlace(currentDay(now), now); me = [TRIP.home.lat, TRIP.home.lng]; note = "Location not available, so this starts from home. "; }
+  const [mi, off] = nearestIdx(r, me);
+  if (off > 15) note += `You are ${Math.round(off)} km from the planned route; showing the route ahead from its nearest point. `;
+  const startKm = r.cum[mi], endKm = startKm + 80;
+  const ahead = []; for (let i = mi; i < r.pts.length && r.cum[i] <= endKm; i++) ahead.push(i);
+  const samp = []; let last = -9;
+  ahead.forEach(i => { if (r.cum[i] - last >= 2) { samp.push(r.pts[i]); last = r.cum[i]; } });
+  body.replaceChildren(h("p", { class: "muted" }, "Searching OpenStreetMap along the next 80 km…"));
+  let found = [];
+  try {
+    const line = samp.map(p => p[0].toFixed(4) + "," + p[1].toFixed(4)).join(",");
+    const tag = kind === "fuel" ? '["amenity"="fuel"]' : '["amenity"~"^(restaurant|fast_food|food_court)$"]';
+    const q = `[out:json][timeout:25];(node${tag}(around:2000,${line});way${tag}(around:2000,${line}););out center 120;`;
+    const res = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" } });
+    const j = await res.json();
+    found = (j.elements || []).map(e => ({ lat: e.lat || (e.center && e.center.lat), lng: e.lon || (e.center && e.center.lon), tags: e.tags || {} })).filter(x => x.lat);
+  } catch (e) { note += "Live search failed (no signal?). Showing planned stops only. "; }
+  const lo = mi, hi = ahead.length ? ahead[ahead.length - 1] + 1 : mi + 1;
+  const place2 = (lat, lng) => { const [i, d] = nearestIdx(r, [lat, lng], lo, hi); return { along: r.cum[i] - startKm, off: d }; };
+  const rows = found.map(f => ({ ...place2(f.lat, f.lng), lat: f.lat, lng: f.lng,
+    name: f.tags.name || f.tags.brand || (kind === "fuel" ? "Petrol pump" : "Restaurant"), brand: f.tags.brand || "",
+    veg: /only|yes/.test(f.tags["diet:vegetarian"] || "") || /veg|thali|bhojanalaya|jain/i.test(f.tags.name || ""), cuisine: f.tags.cuisine || "", open: f.tags.opening_hours || "" }))
+    .concat(STOPS.filter(s => kind === "fuel" ? s.type === "fuel" : (s.type === "food" || s.type === "rest")).map(s => ({ ...place2(s.lat, s.lng), lat: s.lat, lng: s.lng, name: L(s.name), planned: true, veg: true, note: L(s.note) })))
+    .filter(x => x.along >= 0.3 && x.along <= 80 && x.off <= 2)
+    .sort((a, b) => a.along - b.along);
+  // drop duplicates within 150 m
+  const out = []; rows.forEach(x => { if (!out.some(y => km([x.lat, x.lng], [y.lat, y.lng]) < .15)) out.push(x); });
+  body.replaceChildren(...[
+    note ? h("p", { class: "muted" }, note) : null,
+    out.length ? h("div", null, out.slice(0, 40).map(x => h("div", { class: "exp" },
+      h("div", { class: "ico", style: "flex-direction:column;width:56px;font-size:12px;font-weight:800" }, h("span", { style: "font-size:18px" }, x.along < 1 ? "<1" : Math.round(x.along)), "km"),
+      h("div", { class: "mid" }, h("div", null, h("b", null, x.name)),
+        h("div", { class: "muted" }, `${x.off < .1 ? "on the road" : x.off.toFixed(1) + " km off road"}${x.brand && x.brand !== x.name ? " · " + x.brand : ""}${x.cuisine ? " · " + x.cuisine : ""}${x.open ? " · " + x.open : ""}`),
+        h("div", { class: "row", style: "margin-top:4px" }, x.planned ? badge("★ Planned stop", "green") : null, kind === "food" && x.veg ? badge("🟢 Veg", "green") : null)),
+      ext(gdir(x.lat, x.lng), "🧭", "btn sm")))) : h("p", null, "Nothing found in the next 80 km. Try again further on."),
+    h("p", { class: "muted" }, "Data: OpenStreetMap. Some pumps and dhabas may be missing; check veg-only before ordering.")].filter(Boolean));
 }
 
 // ================= TODAY =================
@@ -817,7 +933,7 @@ async function loadWeather(lat, lng, el) {
 
 // ================= PLACES =================
 function viewPlaces() {
-  const tabs = [["temples", "🛕 " + t("temples")], ["photo", "📸 " + t("photoSpots")], ["hotels", "🏨 " + t("hotelsOpts")], ["food", "🍽️ " + t("foodFuel")], ["extra", "🛕 " + t("extraTemples")], ["scams", "🚨 " + t("scamGuide")]];
+  const tabs = [["temples", "🛕 " + t("temples")], ["photo", "📸 " + t("photoSpots")], ["hotels", "🏨 " + t("hotelsOpts")], ["must", "⭐ Must do"], ["food", "🍽️ " + t("foodFuel")], ["extra", "🛕 " + t("extraTemples")], ["scams", "🚨 " + t("scamGuide")]];
   const body = {
     temples: () => TEMPLES.map(tp => {
       const date = dayOfPlace(tp.id);
@@ -839,7 +955,8 @@ function viewPlaces() {
       h("div", null, h("b", null, L(s.name)), h("div", { class: "muted" }, L(s.note)), h("div", { class: "row", style: "margin-top:4px" }, verifyBadge(s.verify), approxBadge(s.approx)))))),
     extra: () => [h("p", { class: "muted" }, "Optional. Time shown is what each adds to the day."), ...EXTRA_TEMPLES.map(x => h("div", { class: "tile", onclick: () => extraSheet(x) },
       photoInto(h("div", { class: "tp" }, "🛕"), x.wiki), h("div", null, h("b", null, L(x.name)), h("div", { class: "muted" }, "+" + x.adds), approxBadge(x.approx))))],
-    scams: scamsView
+    scams: scamsView,
+    must: () => TEMPLES.map(tp => h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { style: "margin:0" }, tp.emoji + " " + L(tp.name)), h("span", { class: "spacer" }), h("button", { class: "btn sm line", onclick: () => templeSheet(tp) }, t("details"))), list((window.MUSTDO || {})[tp.id] || [])))
   }[S.placesTab];
   return h("div", null,
     h("div", { class: "title-xl" }, t("tabPlaces")),
@@ -862,34 +979,88 @@ function scamsView() {
 }
 
 // ================= MONEY =================
+const CAT_COL = { fuel: "#E8650A", toll: "#5B3FD1", food: "#2E7D32", hotel: "#C9971C", prasad: "#D81B60", parking: "#455A64", shopping: "#00897B", other: "#8D6E63" };
+const BUDGET_KEY = { fuel: "fuel", toll: "toll", parking: "park", hotel: "hotel", food: "food" };
+S.mf = { by: "", cat: "", day: "" };
 function viewMoney() {
   const m = money();
   const plannedLo = TRIP.budget.reduce((a, b) => a + b.lo, 0), plannedHi = TRIP.budget.reduce((a, b) => a + b.hi, 0);
-  const catMax = Math.max(1, ...Object.values(m.byCat));
+  const cats = Object.entries(m.byCat).sort((a, b) => b[1] - a[1]);
+  // donut
+  let acc = 0;
+  const grad = cats.map(([k, v]) => { const a0 = acc / (m.total || 1) * 360; acc += v; return `${CAT_COL[k] || "#999"} ${a0}deg ${acc / (m.total || 1) * 360}deg`; }).join(",");
+  const donut = h("div", { style: `width:150px;height:150px;border-radius:50%;flex:none;background:${m.total ? `conic-gradient(${grad})` : "var(--bg)"};display:grid;place-items:center` },
+    h("div", { style: "width:96px;height:96px;border-radius:50%;background:var(--card);display:grid;place-items:center;text-align:center" }, h("div", null, h("b", { style: "font-size:17px" }, rupee(m.total)), h("div", { class: "muted", style: "font-size:11px" }, t("total")))));
+  // by day
+  const byDay = {};
+  m.rows.forEach(r => { const d = istDate(new Date(r.at)); byDay[d] = (byDay[d] || 0) + (+r.amt || 0); });
+  const days = Object.keys(byDay).sort();
+  const dayMax = Math.max(1, ...Object.values(byDay));
+  const nDays = Math.max(1, days.length);
+  const people = Math.max(4, memberNames().length);
+  const fuel = m.byCat.fuel || 0;
+  const biggest = m.rows.reduce((a, r) => (+r.amt || 0) > (+(a && a.amt) || 0) ? r : a, null);
+  // filters
+  const f = S.mf;
+  const shown = m.rows.filter(r => (!f.by || r.by === f.by) && (!f.cat || r.cat === f.cat) && (!f.day || istDate(new Date(r.at)) === f.day));
+  const shownTotal = shown.reduce((a, r) => a + (+r.amt || 0), 0);
+  const sel = (key, opts, lab) => h("select", { style: "flex:1;min-height:40px;padding:8px 10px;font-size:14px", onchange: e => { S.mf[key] = e.target.value; render(true); } },
+    h("option", { value: "" }, lab), opts.map(([v, txt]) => h("option", { value: v, selected: f[key] === v }, txt)));
   return h("div", null,
     h("div", { class: "title-xl" }, t("tabMoney")),
     h("div", { class: "card" },
       h("div", { class: "eyebrow" }, t("totalSpent")), h("div", { class: "big-total" }, rupee(m.total)),
       h("div", { class: "muted", style: "margin-top:4px" }, `${Math.round(m.total / plannedHi * 100)}% ${t("spentOf")} ${rupee(plannedLo)}–${rupee(plannedHi)}`),
       h("div", { class: "bar" }, h("i", { style: `width:${Math.min(100, m.total / plannedHi * 100).toFixed(0)}%` })),
+      h("div", { class: "stats", style: "margin-top:12px" },
+        h("div", { class: "stat" }, h("b", null, rupee(m.total / people)), h("span", null, `per person (${people})`)),
+        h("div", { class: "stat" }, h("b", null, rupee(m.total / nDays)), h("span", null, "per day")),
+        h("div", { class: "stat" }, h("b", null, "₹" + (fuel / TOTAL_KM).toFixed(1)), h("span", null, "petrol / km")),
+        h("div", { class: "stat" }, h("b", null, m.rows.length), h("span", null, "entries"))),
       syncNote()),
     expenseForm(false),
+    h("div", { class: "card" }, h("h2", null, "📊 " + t("byCategory")),
+      cats.length ? h("div", { class: "row", style: "gap:16px;align-items:center" }, donut,
+        h("div", { style: "flex:1;min-width:140px" }, cats.map(([k, v]) => { const c = CATS.find(x => x[0] === k) || CATS[7]; return h("div", { class: "row", style: "margin:5px 0;flex-wrap:nowrap" },
+          h("i", { style: `width:10px;height:10px;border-radius:3px;background:${CAT_COL[k]};flex:none` }), h("span", { style: "flex:1" }, c[1] + " " + t(c[2])), h("b", null, rupee(v)), h("span", { class: "muted" }, Math.round(v / m.total * 100) + "%")); })))
+      : h("p", { class: "muted" }, t("noExpenses"))),
+    h("div", { class: "card" }, h("h2", null, "🎯 Budget vs actual"),
+      TRIP.budget.map(b => { const k = Object.keys(BUDGET_KEY).find(x => BUDGET_KEY[x] === b.k); const v = m.byCat[k] || 0; const over = v > b.hi;
+        return h("div", { style: "margin:9px 0" }, h("div", { class: "row" }, h("span", null, L(b)), h("span", { class: "spacer" }), h("b", { style: over ? "color:var(--danger)" : "" }, rupee(v)), h("span", { class: "muted" }, ` / ${rupee(b.hi)}`)),
+          h("div", { class: "bar" }, h("i", { style: `width:${Math.min(100, v / b.hi * 100).toFixed(0)}%;${over ? "background:var(--danger)" : ""}` }))); }),
+      (() => { const extra = (m.byCat.prasad || 0) + (m.byCat.shopping || 0) + (m.byCat.other || 0); return extra ? h("div", { class: "muted" }, `Not in the plan (prasad, shopping, other): ${rupee(extra)}`) : null; })()),
     h("div", { class: "card" }, h("h2", null, "👨‍👩‍👧‍👦 " + t("perPerson")), payerBars(m)),
-    Object.keys(m.byCat).length ? h("div", { class: "card" }, h("h2", null, t("byCategory")),
-      Object.entries(m.byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => { const c = CATS.find(x => x[0] === k) || CATS[7]; return h("div", { style: "margin:8px 0" },
-        h("div", { class: "row" }, h("span", null, c[1] + " " + t(c[2])), h("span", { class: "spacer" }), h("b", null, rupee(v))), h("div", { class: "bar" }, h("i", { style: `width:${(v / catMax * 100).toFixed(0)}%` }))); })) : null,
+    days.length ? h("div", { class: "card" }, h("h2", null, "🗓️ By day"),
+      h("div", { style: "display:flex;align-items:flex-end;gap:8px;height:140px;padding-top:10px" }, days.map(d => h("div", { style: "flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end", onclick: () => { S.mf.day = S.mf.day === d ? "" : d; render(true); } },
+        h("span", { style: "font-size:11px;font-weight:800" }, rupee(byDay[d])),
+        h("i", { style: `display:block;width:100%;max-width:44px;border-radius:8px 8px 3px 3px;height:${Math.max(4, byDay[d] / dayMax * 100)}px;background:${f.day === d ? "var(--ink)" : "linear-gradient(180deg,var(--accent),var(--gold))"}` }),
+        h("span", { class: "muted", style: "font-size:11px" }, fmtDay(d, { day: "numeric", month: "short" }))))),
+      biggest ? h("p", { class: "muted" }, `Biggest: ${rupee(+biggest.amt)} · ${biggest.what || t((CATS.find(c => c[0] === biggest.cat) || CATS[7])[2])} · ${biggest.by}`) : null) : null,
     h("div", { class: "card" }, h("h2", null, "🤝 " + t("settle")),
-      m.moves.length ? m.moves.map(([a, b, x]) => h("div", { class: "row", style: "margin:6px 0" }, h("b", null, a), "→", h("b", null, b), h("span", { class: "spacer" }), h("b", null, rupee(x)))) : h("p", { class: "muted" }, t("nothingToSettle"))),
-    h("div", { class: "card" }, h("h2", null, t("allExpenses") + ` (${m.rows.length})`),
-      m.rows.length ? m.rows.map(r => {
+      m.moves.length ? m.moves.map(([a, b2, x]) => h("div", { class: "row", style: "margin:6px 0" }, h("b", null, a), "→", h("b", null, b2), h("span", { class: "spacer" }), h("b", null, rupee(x)))) : h("p", { class: "muted" }, t("nothingToSettle"))),
+    h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { style: "margin:0" }, t("allExpenses")), h("span", { class: "spacer" }),
+        m.rows.length ? h("button", { class: "btn sm line", onclick: () => exportCsv(m.rows) }, "⬇︎ CSV") : null),
+      h("div", { class: "row", style: "margin:10px 0" },
+        sel("by", Object.keys(m.byPayer).map(n => [n, n]), "👤 All people"),
+        sel("cat", CATS.filter(c => m.byCat[c[0]]).map(c => [c[0], c[1] + " " + t(c[2])]), "🏷️ All types"),
+        sel("day", days.map(d => [d, fmtDay(d, { day: "numeric", month: "short" })]), "🗓️ All days")),
+      (f.by || f.cat || f.day) ? h("div", { class: "row", style: "margin-bottom:6px" }, h("b", null, `${shown.length} shown · ${rupee(shownTotal)}`), h("span", { class: "spacer" }), h("button", { class: "btn sm line", onclick: () => { S.mf = { by: "", cat: "", day: "" }; render(true); } }, "Clear")) : null,
+      shown.length ? shown.map(r => {
         const cat = CATS.find(c => c[0] === r.cat) || CATS[7];
-        return h("div", { class: "exp" }, h("div", { class: "ico" }, cat[1]),
+        return h("div", { class: "exp" }, h("div", { class: "ico", style: `background:${CAT_COL[cat[0]]}22` }, cat[1]),
           h("div", { class: "mid" }, h("div", null, r.what || t(cat[2])),
             h("div", { class: "muted" }, `${t("paidBy")} ${r.by || "?"} · ${new Date(r.at).toLocaleString(loc(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${Array.isArray(r.split) && r.split.length ? " · split " + r.split.length : ""}`)),
           h("div", { class: "amt" }, rupee(+r.amt || 0)), delBtn(() => S.store.remove("expenses", r.id)));
       }) : h("p", { class: "muted" }, t("noExpenses"))),
     h("div", { class: "card" }, h("h2", null, "💰 " + t("planned")),
       kvTable([...TRIP.budget.map(b => [L(b), `${rupee(b.lo)} – ${rupee(b.hi)}`]), [h("b", null, t("total")), `${rupee(plannedLo)} – ${rupee(plannedHi)}`]])));
+}
+async function exportCsv(rows) {
+  const q = v => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
+  const csv = "Date,Amount,Category,What,Paid by,Split among\n" + rows.map(r => [new Date(r.at).toLocaleString("en-IN"), r.amt, r.cat, r.what, r.by, (r.split || []).join(" ")].map(q).join(",")).join("\n");
+  const file = new File([csv], "yatra-expenses.csv", { type: "text/csv" });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: "Yatra expenses" }); return; } catch (e) { /* cancelled */ } }
+  const a = h("a", { href: URL.createObjectURL(file), download: "yatra-expenses.csv" }); document.body.append(a); a.click(); a.remove();
 }
 
 // ================= MORE =================
@@ -934,6 +1105,9 @@ function roadSheet() {
   sheet(h("div", null, h("div", { class: "title-xl" }, "🛣️ " + t("roadGuide")),
     h("h2", null, "⛰️ " + t("ghats")),
     CAUTIONS.map(c => h("div", { class: "card" }, h("b", null, L(c.name)), h("div", { class: "row", style: "margin:6px 0" }, badge(`📏 ${c.km} km`, "grey"), badge(`🚦 ${c.speed} km/h`)), h("div", null, L(c.t)))),
+    h("h2", null, "💥 Accident-prone & traffic spots"),
+    h("p", { class: "muted" }, "Approximate. From district danger-zone lists and news reports; 'general' ones are common road knowledge."),
+    HAZARDS.map(hazardCard),
     h("div", { class: "card" }, h("h2", null, "🚦 " + t("speedLimits")), kvTable(SPEED.map(s => [L(s), s.kmh + " km/h"])), h("p", { class: "muted" }, "MoRTH 2018 limits. Local signs can be lower.")),
     h("div", { class: "card" }, h("h2", null, "⛽ " + t("petrolPrices")), kvTable(TRIP.petrol.map(p => [h("span", null, L(p.place), h("div", { class: "muted" }, p.date)), "₹" + p.price])),
       h("p", { class: "muted" }, "Fill a full tank in Gujarat before Shamlaji, both ways (about ₹11/litre cheaper).")),

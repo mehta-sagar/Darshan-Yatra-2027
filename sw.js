@@ -7,7 +7,7 @@ self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Pr
 self.addEventListener("fetch", e => {
   const u = new URL(e.request.url);
   if (e.request.method !== "GET") return;
-  if (/firestore|googleapis|gstatic|open-meteo|project-osrm|wikipedia/.test(u.host)) return; // live data: network only
+  if (/firestore|googleapis|gstatic|open-meteo|project-osrm|wikipedia|overpass/.test(u.host)) return; // live data: network only
   if (/tile\.openstreetmap|opentopomap|arcgisonline|cartocdn|wikimedia/.test(u.host)) {
     e.respondWith(caches.open("tiles").then(async c => (await c.match(e.request)) || fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; })));
     return;
