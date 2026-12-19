@@ -1,7 +1,7 @@
 // Offline cache: app files and the Leaflet library; map tiles are cached as you browse.
-const V = "yatra-v8";
+const V = "yatra-v9";
 const APP = ["./", "index.html", "css/app.css", "js/app.js", "js/store.js", "js/data.js", "js/geoms.js", "js/research.js", "js/options.js", "js/merge.js", "js/i18n.js", "manifest.webmanifest",
-  "icons/icon-192.png", "vendor/leaflet/leaflet.css", "vendor/leaflet/leaflet.js"];
+  "icons/icon-192.png", "vendor/maplibre/maplibre-gl.css", "vendor/maplibre/maplibre-gl.mjs", "vendor/maplibre/maplibre-gl-worker.mjs", "vendor/maplibre/maplibre-gl-shared.mjs"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(V).then(c => c.addAll(APP)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V && k !== "tiles2").map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", e => {
