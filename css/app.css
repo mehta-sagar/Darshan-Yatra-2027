@@ -205,3 +205,41 @@ body.lock { overflow: hidden; position: fixed; width: 100%; }
 .legend.closed span { display: none; }
 .pin.toll { border-color: #5B3FD1; font-weight: 800; font-size: 13px; }
 .pin.side { background: var(--ok); color: #fff; border-color: #fff; width: 26px; height: 26px; font-size: 14px; font-weight: 800; }
+/* Main "Choose your trip" card */
+.trip-choice { background: var(--card); border-radius: 20px; padding: 14px; margin: 4px 0 14px; box-shadow: inset 0 0 0 2px var(--oc), var(--shadow-s); }
+.trip-choice .tc-top { display: flex; gap: 12px; align-items: center; cursor: pointer; }
+.trip-choice .tc-badge { flex: none; width: 48px; height: 48px; border-radius: 14px; background: var(--oc); color: #fff; display: grid; place-items: center; font-size: 24px; font-weight: 900; }
+.trip-choice .tc-name { display: block; font-size: 16px; line-height: 1.25; margin: 1px 0 2px; }
+.trip-choice .tc-btns { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; margin-top: 12px; }
+.trip-choice .tc-btns .btn { min-height: 46px; font-size: 14px; padding: 0 8px; }
+/* Sheet tabs: 2 x 2 so every button is always visible on a narrow iPhone */
+.seg.seg4 { display: grid; grid-template-columns: 1fr 1fr; overflow: visible; touch-action: auto; }
+.seg.seg4 button { flex: initial; }
+/* Speed on iPhone: lighter pins and labels, isolated sheet scrolling */
+.pin { box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.leaflet-tooltip.pin-label, .leaflet-tooltip.leg-tip { box-shadow: none; }
+.trip-sheet { will-change: height; contain: layout paint; }
+.trip-sheet .inner { contain: content; transform: translateZ(0); }
+.trip-sheet .step, .trip-sheet .card, .trip-sheet .tile { content-visibility: auto; contain-intrinsic-size: auto 120px; }
+.leaflet-container { touch-action: none; }
+/* Less clutter: smaller pins, names only when zoomed in */
+.pin { width: 32px; height: 32px; font-size: 16px; border-width: 2.5px; }
+.pin.sm { width: 22px; height: 22px; font-size: 11px; border-width: 2px; }
+.pin.ph { font-size: 11px; }
+.pin.hotel { height: 24px; font-size: 11px; padding: 0 6px; }
+.pin.toll { font-size: 11px; }
+.pin.side { width: 22px; height: 22px; font-size: 12px; }
+.leaflet-tooltip.pin-label { font-size: 11px; padding: 1px 6px; }
+.leaflet-tooltip.pin-label.major { font-size: 12px; }
+.z-low .leaflet-tooltip.pin-label:not(.major), .z-mid .leaflet-tooltip.pin-label:not(.major) { display: none; }
+.no-names .leaflet-tooltip.pin-label, .no-names .ghat-tip { display: none; }
+.z-mid .ghat-tip { display: none; }
+/* Colour key: always on the map, tap to fold */
+.legend { top: calc(var(--safe-t) + 112px); left: 8px; padding: 6px 8px; gap: 2px; font-size: 10px; max-width: 150px; background: rgba(255,255,255,.94); }
+.legend .lg-h { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #7A6F66; }
+.legend.closed .lg-h::after { content: " ▸"; }
+.legend:not(.closed) .lg-h::after { content: " ▾"; }
+.legend i { width: 16px; }
+.map-fab button { width: 42px; height: 42px; font-size: 18px; }
+.legend .lg-body { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
+.legend.closed .lg-body { display: none; }
