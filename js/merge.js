@@ -67,3 +67,33 @@
     W.HAZARDS.push({ kind: "accident", lat: b.lat, lng: b.lng, approx: b.approx, leg: "both", name: { en: b.name }, t: { en: b.what + (b.on_route ? ` (On route: ${b.on_route})` : "") }, src: Array.isArray(b.src) ? b.src[0] : b.src, general: b.status === "general" });
   });
 })();
+// Apply the chosen route option (Choose your trip). A = researched plan (default).
+(function () {
+  const W = window; if (!W.ROUTE_OPTIONS) return;
+  let id = localStorage.getItem("routeOpt") || "A";
+  if (!W.ROUTE_OPTIONS.some(o => o.id === id)) id = "A";
+  W.ROUTE_OPT = id;
+  const roadsA = { "home-salasar": { NE: 54, NH: 670, SH: 255 }, "salasar-khatu": { NE: 0, NH: 42, SH: 60 }, "khatu-sanwariya": { NE: 0, NH: 266, SH: 110 }, "sanwariya-shreenathji": { NE: 0, NH: 84, SH: 12 }, "shreenathji-dakor": { NE: 0, NH: 250, SH: 43 }, "dakor-home": { NE: 120, NH: 24, SH: 59 } };
+  W.LEGS.forEach(l => { l.roads = roadsA[l.from + "-" + l.to]; l.key = "a-" + l.from + "-" + l.to; });
+  const sn = W.LEGS.find(l => l.from === "sanwariya" && l.to === "shreenathji");
+  if (sn) Object.assign(sn, { km: 190, hrs: 3.5, key: "a-san-chittor-nath", via: [[24.88397, 74.64735], [24.6135, 74.2317], [24.60, 73.795]], viaNames: { en: "Chittorgarh Fort (9:30-11:30), Chittorgarh–Udaipur NH48 (Narayanpura toll ₹150), Nathdwara" }, roads: { NE: 0, NH: 170, SH: 20 }, realistic: "~3.5 h driving + 2 h at the fort" });
+  const B0 = { km: 893, hrs: 15, key: "b-home-salasar", via: [[22.3072, 73.1812], [22.56, 73.20], [23.03, 73.07], [23.4767, 73.299], [23.7303, 73.4071], [24.5607, 73.6928], [24.94, 73.83], [25.72, 74.07], [26.5318, 74.7401], [27.1487, 74.86]], viaNames: { en: "NE-4 Kim–Vadodara, Savli, Kapadvanj, Modasa (2-lane state roads at night), Shamlaji, then same as A" }, roads: { NE: 118, NH: 627, SH: 153 }, realistic: "~15 h with breaks" };
+  const cp = x => JSON.parse(JSON.stringify(x));
+  W.ALL_OPTION_LEGS = { A: cp(W.LEGS), B: cp(W.LEGS).map((l, i) => i === 0 ? Object.assign(l, cp(B0)) : l), C: W.ROUTE_OPTION_LEGS.C, D: W.ROUTE_OPTION_LEGS.D };
+  if (id === "B") {
+    Object.assign(W.LEGS[0], cp(B0));
+    W.DAYS[1] = JSON.parse(JSON.stringify(W.DAYS[1]));
+    W.DAYS[1].title = { en: "Surat to Salasar (shortest route, state roads at night)" };
+    W.DAYS[1].items.forEach(i => { if (/NE-1 expressway/.test(i.en)) i.en = "Take NE-4 to Vadodara, then 2-lane state roads Savli–Kapadvanj–Modasa to Shamlaji (dark, trucks and cattle: slow, no overtaking)."; });
+  }
+  if (id === "C" || id === "D") {
+    W.LEGS.length = 0; W.ROUTE_OPTION_LEGS[id].forEach(l => W.LEGS.push(l));
+    W.DAYS = [W.DAYS[0], ...W.ROUTE_OPTION_DAYS[id]];
+    const nights = W.ROUTE_OPTION_NIGHTS[id];
+    W.HOTELS = W.HOTELS.filter(hh => Object.values(nights).includes(hh.temple)).map(hh => ({ ...hh, night: Object.keys(nights).find(d => nights[d] === hh.temple) }));
+    W.STOPS = W.STOPS.filter(s => s.type === "parking" || ["d2_a", "d2_b"].includes(s.leg) || true);
+    W.PHOTO.forEach(p => { p.day = null; });
+    W.TRIP.end = id === "C" ? "2027-01-17T20:00:00+05:30" : "2027-01-17T12:30:00+05:30";
+  }
+  W.NIGHT_PLAN = W.ROUTE_OPTION_NIGHTS[id];
+})();

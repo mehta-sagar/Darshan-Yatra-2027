@@ -47,7 +47,7 @@ function h(tag, attrs, ...kids) {
 }
 const safeUrl = u => (typeof u === "string" && /^https:\/\//.test(u)) ? u : null;
 const rupee = n => "₹" + Math.round(n).toLocaleString("en-IN");
-const place = id => id === "home" ? { id: "home", ...TRIP.home, emoji: "🏠" } : TEMPLES.find(x => x.id === id);
+const place = id => id === "home" ? { id: "home", ...TRIP.home, emoji: "🏠" } : TEMPLES.find(x => x.id === id) || (window.WAYPOINTS || {})[id];
 const gmap = (lat, lng) => `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
 const gdir = (lat, lng) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
 const gnear = (q, lat, lng) => lat != null ? `https://www.google.com/maps/search/${encodeURIComponent(q)}/@${lat},${lng},14z` : `https://www.google.com/maps/search/${encodeURIComponent(q + " near me")}`;
@@ -130,7 +130,7 @@ function bindStore(store) {
 }
 let rerenderT = null;
 function onData(col) {
-  if (col === "picks" || col === "checkins") { refreshHotelLayer(); refreshCheckins(); }
+  if (col === "picks" || col === "checkins") { refreshHotelLayer(); refreshCheckins(); if (col === "picks") drawSides(); }
   if (S.tab === "trip") { if (col === "picks" || col === "checkins") renderSheetInner(); return; }
   // re-render data views, but not while someone is typing in a form
   clearTimeout(rerenderT);
@@ -199,6 +199,7 @@ function legsForDay(d) {
   }
   return out;
 }
+function nightOf(id) { const n = window.NIGHT_PLAN || {}; return Object.keys(n).find(d => n[d] === id) || null; }
 function dayOfPlace(id) { const d = DAYS.find(x => x.items.some(i => i.place === id && i.type === "darshan")); return d ? d.date : null; }
 function nextPlace(day, now) {
   for (const it of day.items) {
@@ -315,6 +316,9 @@ function viewTrip() {
     h("b", { class: "lg-h" }, "ⓘ Legend"),
     h("span", null, h("i", { style: `background:${ROUTE_COL.go}` }), "Going"),
     h("span", null, h("i", { style: `background:${ROUTE_COL.back}` }), "Return"),
+    h("span", null, h("i", { style: "background:#555;height:7px;box-shadow:inset 0 3px 0 -2px #fff" }), "Expressway"),
+    h("span", null, h("i", { style: "background:#555" }), "Highway (4-lane)"),
+    h("span", null, h("i", { style: "background:repeating-linear-gradient(90deg,#555 0 5px,transparent 5px 9px);height:3px" }), "State / 2-lane road"),
     h("span", null, h("i", { style: "background:#6D3B16" }), "Hills"),
     h("span", null, h("i", { style: "background:#7E8C96" }), "Fog"),
     h("span", null, h("i", { style: "background:#D32F2F" }), "Accident-prone"),
@@ -355,17 +359,22 @@ function renderSheetInner() {
   const y = el.scrollTop;
   el.replaceChildren(
     h("div", { class: "row", style: "margin:2px 0 10px" },
-      h("div", null, h("div", { class: "title-xl", style: "font-size:24px" }, L(TRIP.title)), h("div", { class: "eyebrow" }, "14 – 18 Jan 2027 · Adajan, Surat ↺")),
+      h("div", null, h("div", { class: "title-xl", style: "font-size:24px" }, L(TRIP.title)), h("div", { class: "eyebrow" }, `${fmtDay(DAYS[1].date, { day: "numeric", month: "short" })} – ${fmtDay(DAYS[DAYS.length - 1].date, { day: "numeric", month: "short" })} 2027 · Adajan, Surat ↺`)),
       h("span", { class: "spacer" })),
     h("div", { class: "stats" },
-      h("div", { class: "stat" }, h("b", null, TOTAL_KM.toLocaleString("en-IN")), h("span", null, t("kmTotal"))),
-      h("div", { class: "stat" }, h("b", null, "5"), h("span", null, t("tripDays"))),
+      h("div", { class: "stat" }, h("b", null, (TOTAL_KM + sideTotals().km).toLocaleString("en-IN")), h("span", null, t("kmTotal"))),
+      h("div", { class: "stat" }, h("b", null, DAYS.length - 1), h("span", null, t("tripDays"))),
       h("div", { class: "stat" }, h("b", null, TEMPLES.length), h("span", null, t("temples"))),
-      h("div", { class: "stat" }, h("b", null, NIGHTS.length), h("span", null, t("nights")))),
+      h("div", { class: "stat" }, h("b", null, Object.keys(window.NIGHT_PLAN || {}).length || NIGHTS.length), h("span", null, t("nights")))),
+    h("div", { class: "row", style: "margin-top:8px" }, badge("🔀 Trip " + (window.ROUTE_OPT || "A") + ": " + ((window.ROUTE_OPTIONS || []).find(o => o.id === window.ROUTE_OPT) || {}).name, "grey"),
+      sideTotals().n ? badge(`➕ ${sideTotals().n} added · +${sideTotals().km} km · +${sideTotals().h.toFixed(1)} h`, "green") : null),
     h("div", { class: "seg", style: "margin-top:12px" },
       h("button", { class: S.sheetMode === "steps" ? "on" : "", onclick: () => { S.sheetMode = "steps"; renderSheetInner(); } }, "📍 " + t("steps")),
-      h("button", { class: S.sheetMode === "days" ? "on" : "", onclick: () => { S.sheetMode = "days"; renderSheetInner(); } }, "🗓️ " + t("days"))),
-    S.sheetMode === "steps" ? stepsList() : daysList());
+      h("button", { class: S.sheetMode === "days" ? "on" : "", onclick: () => { S.sheetMode = "days"; renderSheetInner(); } }, "🗓️ " + t("days")),
+      h("button", { class: S.sheetMode === "options" ? "on" : "", onclick: () => { S.sheetMode = "options"; renderSheetInner(); showOptionsOnMap(); } }, "🔀 Choose trip"),
+      h("button", { class: S.sheetMode === "sides" ? "on" : "", onclick: () => { S.sheetMode = "sides"; renderSheetInner(); } }, "➕ Add places")),
+    S.sheetMode === "steps" ? stepsList() : S.sheetMode === "days" ? daysList() : S.sheetMode === "options" ? optionsList() : sidesList());
+  if (S.sheetMode !== "options") hideOptionsOnMap();
   el.scrollTop = y;
 }
 
@@ -375,7 +384,7 @@ function stepsList() {
   const ul = h("ul", { class: "steps" });
   order.forEach((id, i) => {
     const p = place(id);
-    const date = i === 0 ? "2027-01-14" : i === order.length - 1 ? "2027-01-18" : dayOfPlace(id);
+    const date = i === 0 ? DAYS[1].date : i === order.length - 1 ? DAYS[DAYS.length - 1].date : dayOfPlace(id) || nightOf(id);
     const isTemple = id !== "home";
     const done = date && atIST(date, "23:59") < now;
     const dot = h("div", { class: "dot" }, p.emoji);
@@ -396,7 +405,7 @@ function stepsList() {
     const lg = LEGS[i];
     if (lg) {
       const f = fuelFor(lg.km);
-      const legPhotos = PHOTO.filter(ph => ph.day === (i === 0 ? "2027-01-14" : dayOfPlace(lg.to)) && !photos.includes(ph));
+      const legPhotos = PHOTO.filter(ph => ph.day && ph.day === (i === 0 ? DAYS[1].date : dayOfPlace(lg.to)) && !photos.includes(ph));
       ul.append(h("div", { class: "leg-line" },
         h("span", null, `🚗 ${lg.km.toLocaleString("en-IN")} km`), h("span", null, `⏱ ~${lg.hrs} h`), h("span", null, `⛽ ~${rupee(f.cost)}`),
         lg.viaNames ? h("span", null, "via " + L(lg.viaNames)) : null,
@@ -419,7 +428,9 @@ function dayCard(d, i, now) {
     h("h2", { style: "margin:2px 0 8px" }, L(d.title)),
     legs.length ? h("div", { class: "row", style: "margin-bottom:6px" }, legs.map(lg => badge(`🚗 ${L(place(lg.from).name).split(",")[0]} → ${L(place(lg.to).name)} · ${lg.km} km · ~${lg.hrs} h · ⛽ ${rupee(fuelFor(lg.km).cost)}`, "grey"))) : null,
     timeline(d, now),
-    night.length ? h("button", { class: "btn sm gold", style: "margin-top:8px", onclick: () => hotelsSheet(d.date) }, `🏨 ${t("nightStay")}: ${night.length} ${t("hotelsOpts")} · ${L(place(night[0].temple).name)}`) : null,
+    night.length ? h("button", { class: "btn sm gold", style: "margin-top:8px", onclick: () => hotelsSheet(d.date) }, `🏨 ${t("nightStay")}: ${night.length} ${t("hotelsOpts")} · ${L(place(night[0].temple).name)}`)
+      : (window.NIGHT_PLAN || {})[d.date] ? (() => { const np = place(window.NIGHT_PLAN[d.date]); return h("div", { class: "row", style: "margin-top:8px" }, badge(`🏨 Night at ${L(np.name)}: hotels not researched yet`), ext(gnear("hotel with parking", np.lat, np.lng), "🔎 Hotels on Google Maps")); })() : null,
+    (() => { const sd = sidesForDay(d); return sd.length ? h("div", null, h("h3", null, "➕ Added places"), sd.map(x => h("div", { class: "row", style: "margin:4px 0" }, h("span", null, `${x.emoji} ${L(x.name)}`), h("span", { class: "spacer" }), badge(x.det.km <= 3 ? "on route" : `+${x.det.km} km · +${(x.det.h + x.visitH).toFixed(1)} h · ~${rupee(x.cost)}`, "green")))) : null; })(),
     photos.length ? h("div", null, h("h3", null, "📸 " + t("nearby")),
       h("div", { class: "row" }, photos.map(ph => h("button", { class: "btn sm line", onclick: () => photoSheet(ph) }, `${ph.n}. ${L(ph.name).split(/[(,]/)[0].trim()}`)))) : null);
 }
@@ -462,7 +473,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 
 function initMap() {
   if (!window.L || !$("#map")) return;
-  const map = window.L.map("map", { zoomControl: false, tap: true, attributionControl: true }).setView([24.5, 73.8], 6);
+  const map = window.L.map("map", { zoomControl: false, tap: true, attributionControl: true, zoomSnap: 0.25 }).setView([24.5, 73.8], 6);
   S.map = map; layers = {};
   map.createPane("routes").style.zIndex = 390;
   map.createPane("ghats").style.zIndex = 395;
@@ -523,7 +534,7 @@ function sheetPad() { const ts = $("#tripSheet"); return ts ? ts.getBoundingClie
 function fitAll(pts) {
   if (!S.map) return;
   pts = pts || [[TRIP.home.lat, TRIP.home.lng], ...TEMPLES.map(x => [x.lat, x.lng])];
-  S.map.fitBounds(window.L.latLngBounds(pts), { paddingTopLeft: [24, 130], paddingBottomRight: [60, sheetPad() + 20], maxZoom: 14 });
+  S.map.fitBounds(window.L.latLngBounds(pts), { paddingTopLeft: [10, 110], paddingBottomRight: [56, sheetPad() + 6], maxZoom: 14 });
 }
 function focusOn(lat, lng, z) {
   if (!S.map) return;
@@ -541,8 +552,8 @@ function applyFilter(fit) {
   const want = {
     route: true, checkins: true, temples: true,
     hotels: f === "hotels" || (f === "all" && z >= 10),
-    photo: f === "all" || f === "photo", food: f === "all" || f === "food", fuel: f === "all" || f === "fuel",
-    parking: f === "parking" || (f === "all" && z >= 9), ghats: f === "all" || f === "ghats", hazards: f === "all" || f === "hazards", tolls: f === "tolls" || (f === "all" && z >= 9), extra: f === "all" || f === "extra"
+    photo: (f === "all" && z >= 7) || f === "photo", food: (f === "all" && z >= 8) || f === "food", fuel: (f === "all" && z >= 8) || f === "fuel",
+    parking: f === "parking" || (f === "all" && z >= 9), ghats: f === "all" || f === "ghats", hazards: (f === "all" && z >= 7) || f === "hazards", tolls: f === "tolls" || (f === "all" && z >= 9), extra: (f === "all" && z >= 8) || f === "extra"
   };
   for (const [k, lay] of Object.entries(layers)) { const on = !!want[k]; if (on && !map.hasLayer(lay)) lay.addTo(map); if (!on && map.hasLayer(lay)) map.removeLayer(lay); }
   if (!fit) return;
@@ -582,14 +593,15 @@ async function roadLine(pts, key) {
   return pts;
 }
 const ROUTE_COL = { go: "#E8650A", back: "#5B3FD1" };
-const RETURN_FROM = LEGS.findIndex(l => l.from === "khatu"); // after the farthest temple the car heads home
+// after the farthest stop from home, the car is heading back
+const RETURN_FROM = (() => { let bi = 0, bd = -1; LEGS.forEach((l, i) => { const p = place(l.to); const d = km([p.lat, p.lng], [TRIP.home.lat, TRIP.home.lng]); if (d > bd) { bd = d; bi = i; } }); return bi + 1; })();
 function legSheet(lg, i) {
   const a = place(lg.from), b = place(lg.to), f = fuelFor(lg.km), back = i >= RETURN_FROM;
   const cs = CAUTIONS.filter(c => c.line.some(p => Math.min(...[a, b].map(x => km(p, [x.lat, x.lng]))) < lg.km));
   sheet(h("div", null,
     h("div", { class: "eyebrow", style: `color:${back ? ROUTE_COL.back : ROUTE_COL.go}` }, back ? "↩ Return route" : "➜ Going route"),
     h("div", { class: "title-xl", style: "font-size:24px" }, `${L(a.name).split(",")[0]} → ${L(b.name)}`),
-    h("div", { class: "card", style: "margin-top:10px" }, kvTable([["📏 Distance", lg.km + " km"], ["⏱ Drive time", lg.realistic || "~" + lg.hrs + " h"], ["🚗 Average speed", "~" + Math.round(lg.km / lg.hrs) + " km/h"], ["⛽ Petrol", `~${Math.round(f.litres)} L · ${rupee(f.cost)}`], lg.viaNames ? ["🛣️ Via", L(lg.viaNames)] : null])),
+    h("div", { class: "card", style: "margin-top:10px" }, kvTable([["📏 Distance", lg.km + " km"], ["⏱ Drive time", lg.realistic || "~" + lg.hrs + " h"], ["🚗 Average speed", "~" + Math.round(lg.km / lg.hrs) + " km/h"], lg.roads ? ["🛣️ Road mix", `Expressway ${lg.roads.NE} km · National highway ${lg.roads.NH} km · State / 2-lane / town ${lg.roads.SH} km`] : null, ["⛽ Petrol", `~${Math.round(f.litres)} L · ${rupee(f.cost)}`], lg.viaNames ? ["🛣️ Via", L(lg.viaNames)] : null])),
     h("div", { class: "card" }, h("h2", null, "🚦 " + t("speedLimits")), kvTable(SPEED.map(x => [L(x), x.kmh + " km/h"]))),
     (() => { const key = lg.from + "-" + lg.to, back = lg.to === "home" || lg.from === "shreenathji"; const hz = HAZARDS.filter(z => z.leg === key || (z.leg === "both" && (key === "home-salasar" || back || key === "khatu-sanwariya" || key === "sanwariya-shreenathji")) || (z.leg === "dakor-home" && key === "dakor-home"));
       return hz.length ? h("div", null, h("h2", null, "💥 Accident & traffic spots"), hz.map(hazardCard)) : null; })(),
@@ -598,32 +610,67 @@ function legSheet(lg, i) {
     tollTable(lg.rid),
     h("div", { class: "row" }, ext(`https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lng}&destination=${b.lat},${b.lng}&waypoints=${lg.via.map(p => p[0] + "," + p[1]).join("|")}&travelmode=driving`, "🧭 Open this route in Google Maps", "btn"))));
 }
+// Road geometry for a leg, split by road type (from the router's step refs): NE = expressway,
+// NH = national highway (mostly 4-lane divided on this trip), other = 2-lane state / town roads.
+const legGeomWait = {};
+function legGeom(lg) {
+  const key = "rt7-" + (lg.key || lg.from + "-" + lg.to);
+  const c = JSON.parse(localStorage.getItem(key) || "null");
+  if (c) return Promise.resolve(c);
+  if (legGeomWait[key]) return legGeomWait[key];
+  const a = place(lg.from), b = place(lg.to);
+  const pts = [[a.lat, a.lng], ...(lg.via || []), [b.lat, b.lng]];
+  return legGeomWait[key] = (async () => {
+    try {
+      const q = pts.map(p => `${p[1]},${p[0]}`).join(";");
+      const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${q}?overview=false&steps=true&geometries=geojson`);
+      const j = await r.json();
+      if (!(j.routes && j.routes[0])) throw 0;
+      const segs = [];
+      j.routes[0].legs.forEach(L1 => L1.steps.forEach(st => {
+        const ref = (st.ref || "").toUpperCase(), nm = (st.name || "").toLowerCase();
+        const cls = /\bNE/.test(ref) || (!ref && /expressway/.test(nm)) ? "NE" : /\b(NH|AH)/.test(ref) || /national highway|highway|bypass|nh ?\d/.test(nm) ? "NH" : "SH";
+        const raw = st.geometry.coordinates.map(x => [+x[1].toFixed(5), +x[0].toFixed(5)]);
+        const thin = raw.filter((p, k) => k === 0 || k === raw.length - 1 || k % 4 === 0);
+        const last = segs[segs.length - 1];
+        if (last && last.c === cls) last.p.push(...thin.slice(1)); else segs.push({ c: cls, p: thin });
+      }));
+      const out = { segs };
+      try { localStorage.setItem(key, JSON.stringify(out)); } catch (e) { /* storage full: keep in memory */ }
+      return out;
+    } catch (e) { return { segs: [{ c: "?", p: pts }], approx: true }; }
+  })();
+}
+const ROAD_STYLE = {
+  NE: { w: 8, casing: 13, dash: null, inner: true },
+  NH: { w: 6, casing: 10, dash: null },
+  SH: { w: 4, casing: 8, dash: "7 7" },
+  "?": { w: 5, casing: 9, dash: "2 10" }
+};
+function drawLegLine(layer, g, col, onClick, thin) {
+  g.segs.forEach(sg => {
+    const st = ROAD_STYLE[sg.c] || ROAD_STYLE.NH, k = thin ? .6 : 1;
+    window.L.polyline(sg.p, { pane: "routes", color: "#fff", weight: st.casing * k, opacity: .95 }).addTo(layer);
+    const pl = window.L.polyline(sg.p, { pane: "routes", color: col, weight: st.w * k, opacity: 1, dashArray: st.dash }).addTo(layer);
+    if (st.inner && !thin) window.L.polyline(sg.p, { pane: "routes", color: "#fff", weight: 1.5, opacity: .9, interactive: false }).addTo(layer);
+    if (onClick) pl.on("click", onClick);
+  });
+}
 async function drawRoute(layer) {
   for (let i = 0; i < LEGS.length; i++) {
     const lg = LEGS[i], a = place(lg.from), b = place(lg.to);
-    const pts = [[a.lat, a.lng], ...lg.via, [b.lat, b.lng]];
-    const key = "route-v5-" + lg.from + "-" + lg.to;
-    let coords = JSON.parse(localStorage.getItem(key) || "null");
-    if (!coords) {
-      try {
-        const q = pts.map(p => `${p[1]},${p[0]}`).join(";");
-        const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${q}?overview=full&geometries=geojson`);
-        const j = await r.json();
-        if (j.routes && j.routes[0]) { coords = j.routes[0].geometry.coordinates.map(c => [c[1], c[0]]); localStorage.setItem(key, JSON.stringify(coords)); }
-      } catch (e) { /* offline: straight lines */ }
-    }
-    if (!layer._map && !S.map) return;
+    const g = await legGeom(lg);
+    if (!S.map) return;
     const back = i >= RETURN_FROM, col = back ? ROUTE_COL.back : ROUTE_COL.go;
-    const line = coords || pts;
-    window.L.polyline(line, { pane: "routes", color: "#fff", weight: 10, opacity: .95 }).addTo(layer);
-    const pl = window.L.polyline(line, { pane: "routes", color: col, weight: 6, opacity: 1, dashArray: coords ? null : "8 8" }).addTo(layer);
-    const date = i === 0 ? "2027-01-14" : dayOfPlace(lg.to) || "2027-01-18";
-    const lab = `${back ? "↩" : "➜"} ${fmtDay(date, { day: "numeric", month: "short" })} · ${lg.km} km · ~${lg.hrs} h · ~${Math.round(lg.km / lg.hrs)} km/h`;
-    const mid = line[Math.floor(line.length / 2)];
-    const tip = window.L.tooltip({ permanent: true, direction: "center", className: "leg-tip " + (back ? "back" : "go"), interactive: true }).setLatLng(mid).setContent(esc(lab));
+    drawLegLine(layer, g, col, () => legSheet(lg, i));
+    const all = g.segs.flatMap(sg => sg.p);
+    const date = DAYS.find(d => legsForDay(d).includes(lg));
+    const lab = `${back ? "↩" : "➜"} ${date ? fmtDay(date.date, { day: "numeric", month: "short" }) + " · " : ""}${lg.km} km · ~${lg.hrs} h · ~${Math.round(lg.km / lg.hrs)} km/h`;
+    const tip = window.L.tooltip({ permanent: true, direction: "center", className: "leg-tip " + (back ? "back" : "go"), interactive: true }).setLatLng(all[Math.floor(all.length / 2)]).setContent(esc(lab));
     tip.on && tip.on("click", () => legSheet(lg, i));
     layer.addLayer(tip);
-    pl.on("click", () => legSheet(lg, i));  }
+  }
+  drawSides();
 }
 let meMarker = null;
 function locateMe() {
@@ -873,6 +920,126 @@ function checkinList() {
     ext(gmap(r.lat, r.lng), "📍"), delBtn(() => S.store.remove("checkins", r.id)))));
 }
 
+
+// ================= CHOOSE YOUR TRIP / ADD PLACES =================
+const OPTS = window.ROUTE_OPTIONS || [];
+let optLayer = null;
+function hideOptionsOnMap() { if (optLayer && S.map) { S.map.removeLayer(optLayer); } }
+async function showOptionsOnMap(only) {
+  if (!S.map) return;
+  if (optLayer) S.map.removeLayer(optLayer);
+  optLayer = window.L.layerGroup().addTo(S.map);
+  const lay = optLayer;
+  setSheet("");
+  fitAll([[TRIP.home.lat, TRIP.home.lng], ...TEMPLES.map(x => [x.lat, x.lng])]);
+  for (const o of OPTS) {
+    if (only && o.id !== only) continue;
+    for (const lg of (window.ALL_OPTION_LEGS || {})[o.id] || []) {
+      const g = await legGeom(lg);
+      if (lay !== optLayer || !S.map) return;
+      drawLegLine(lay, g, o.color, () => optionSheet(o), true);
+    }
+    const mid = place(o.order[Math.floor(o.order.length / 2)]);
+    window.L.tooltip({ permanent: true, direction: "right", className: "leg-tip go", interactive: true, offset: [18, 0] }).setLatLng([mid.lat, mid.lng]).setContent(esc(`Trip ${o.id} · ${o.km.toLocaleString("en-IN")} km`)).addTo(lay);
+  }
+}
+function tiredBar(v) {
+  const col = v >= 7 ? "var(--danger)" : v >= 6.5 ? "#F57C00" : "var(--ok)";
+  return h("div", null, h("div", { class: "row" }, h("b", { style: `color:${col}` }, `${v}/10`), h("span", { class: "muted" }, v >= 7 ? "high" : v >= 6.5 ? "medium" : "lower")),
+    h("div", { class: "bar" }, h("i", { style: `width:${v * 10}%;background:${col}` })));
+}
+function optionCard(o, full) {
+  const base = OPTS[0], cur = o.id === (window.ROUTE_OPT || "A");
+  const dk = o.km - base.km, dh = o.hours - base.hours;
+  const st = sideTotals(o.id);
+  return h("div", { class: "card", style: `box-shadow:inset 5px 0 0 ${o.color}${cur ? ",inset 0 0 0 2px " + o.color : ""}` },
+    h("div", { class: "row" }, h("b", { style: `color:${o.color};font-size:13px` }, "TRIP " + o.id), cur ? badge("✓ Selected", "green") : null),
+    h("div", { style: "font-weight:800;font-size:17px;margin:2px 0 6px" }, o.name),
+    h("div", { class: "muted", style: "margin-bottom:6px" }, o.order.map(x => (place(x).emoji || "") + " " + L(place(x).name).split(",")[0]).join("  →  ")),
+    kvTable([
+      ["📏 Distance", `${o.km.toLocaleString("en-IN")} km` + (o.id !== "A" ? ` (${dk > 0 ? "+" : ""}${dk} vs A)` : "")],
+      ["⏱ Driving", `~${o.hours} h` + (o.id !== "A" ? ` (${dh > 0 ? "+" : ""}${dh.toFixed(1)} h vs A)` : "")],
+      ["🌙 Night driving", o.nightKm], ["🛣️ 2-lane roads", `~${o.twoLaneKm} km`], ["📅 Longest day", o.longestDay],
+      ["🏠 Back home", o.back], ["🏨 Hotel nights", String(o.nights)],
+      ["💰 Budget (4 people)", `${rupee(o.budget[0])} – ${rupee(o.budget[1])}`],
+      st.n ? ["➕ With your added places", `+${st.km} km · +${st.h.toFixed(1)} h · +${rupee(st.cost)}`] : null]),
+    h("div", { style: "margin:8px 0" }, h("b", null, "😴 Tiredness"), tiredBar(o.tired)),
+    full === false ? null : h("div", null,
+      h("h3", null, "👍 Pros"), h("ul", { class: "clean" }, o.pros.map(x => h("li", null, x))),
+      h("h3", null, "👎 Cons"), h("ul", { class: "clean" }, o.cons.map(x => h("li", null, x)))),
+    h("div", { class: "row", style: "margin-top:8px" },
+      h("button", { class: "btn sm line", onclick: () => { if (S.tab !== "trip") { closeSheet(); go("trip", { sheetMode: "options" }); } else { closeSheet(); showOptionsOnMap(o.id); setSheet("small"); } } }, "🗺️ Show on map"),
+      cur ? null : h("button", { class: "btn sm", style: `background:${o.color}`, onclick: () => { localStorage.setItem("routeOpt", o.id); S.sheetMode = "days"; toast("Switching to Trip " + o.id + "…"); setTimeout(() => location.reload(), 400); } }, "✓ Use Trip " + o.id)));
+}
+function optionSheet(o) { sheet(h("div", null, optionCard(o))); }
+function optionsList() {
+  return h("div", null,
+    h("p", { class: "muted" }, "4 ways to do the same 5 temples. Every option keeps night driving on 4-lane highways except B. Tap “Use” to switch the whole app (map, day plan, hotels) to that trip. Your expenses and lists stay."),
+    h("div", { class: "card" }, h("h2", null, "Compare"),
+      h("table", { class: "kv", style: "font-size:13px" },
+        h("tr", null, h("td", null, ""), OPTS.map(o => h("td", { style: `color:${o.color};text-align:center;font-weight:800` }, o.id))),
+        [["km", o => o.km.toLocaleString("en-IN")], ["drive h", o => o.hours], ["longest", o => o.longestDay.split(" (")[0]], ["2-lane km", o => o.twoLaneKm], ["nights", o => o.nights], ["₹ (k)", o => `${Math.round(o.budget[0] / 1000)}-${Math.round(o.budget[1] / 1000)}`], ["tired /10", o => o.tired], ["home", o => o.back.split(" (")[0].replace(" Jan", "")]]
+          .map(([k, f]) => h("tr", null, h("td", null, k), OPTS.map(o => h("td", { style: "text-align:center;font-weight:600" }, String(f(o))))))),
+      h("p", { class: "muted" }, "Tiredness: our estimate from the longest day, night hours and 2-lane km. Udaipur is on the route (NH48 bypass) in every option: see ➕ Add places.")),
+    OPTS.map(o => optionCard(o)));
+}
+// ---- side trips ----
+function sideCatalog() {
+  const det = window.SIDE_DETOURS || {};
+  const parseH = s => { const m = String(s || "").match(/([\d.]+)(?:\s*-\s*([\d.]+))?\s*(h|min)/); if (!m) return 1; const v = m[2] ? (+m[1] + +m[2]) / 2 : +m[1]; return m[3] === "min" ? v / 60 : v; };
+  const items = [
+    ...PHOTO.map(p => ({ id: p.id, emoji: "📸", name: p.name, lat: p.lat, lng: p.lng, adds: p.adds, note: p.note, wiki: p.wiki, fee: (L(p.note).match(/Fee: ([^·]+)/) || [])[1] })),
+    ...EXTRA_TEMPLES.filter(x => ["x-ranisati", "x-charbhuja", "x-unity"].includes(x.id)).map(x => ({ id: x.id, emoji: "🛕", name: x.name, lat: x.lat, lng: x.lng, adds: x.adds, wiki: x.wiki })),
+    ...(window.SIDE_EXTRA || []).map(x => ({ ...x, emoji: "🏰" }))
+  ];
+  const opt = window.ROUTE_OPT || "A";
+  return items.filter(x => det[x.id]).map(x => {
+    const d = det[x.id][opt] || det[x.id].A;
+    const visitH = parseH(x.adds);
+    return { ...x, det: d, visitH, cost: d.km / TRIP.car.kmplHighway * 108, on: S.data.picks.some(p => p.id === "side-" + x.id && p.on) };
+  }).sort((a, b) => a.det.km - b.det.km);
+}
+function sideTotals(opt) {
+  const det = window.SIDE_DETOURS || {};
+  const sel = sideCatalog().filter(x => x.on);
+  let km = 0, hh = 0, cost = 0;
+  sel.forEach(x => { const d = (det[x.id] || {})[opt || window.ROUTE_OPT || "A"] || x.det; km += d.km; hh += d.h + x.visitH; cost += d.km / TRIP.car.kmplHighway * 108; });
+  return { n: sel.length, km, h: hh, cost };
+}
+function sidesForDay(d) {
+  return sideCatalog().filter(x => x.on && LEGS[x.det.leg] && legsForDay(d).includes(LEGS[x.det.leg]));
+}
+function sidesList() {
+  const items = sideCatalog(), st = sideTotals();
+  return h("div", null,
+    h("p", { class: "muted" }, "Tick places to add. Each shows the extra km and time from the nearest point of your route (router, there and back), plus visit time and petrol. The whole family sees the ticks."),
+    st.n ? h("div", { class: "card", style: "box-shadow:inset 0 0 0 2px var(--ok)" }, h("b", null, `➕ ${st.n} added: +${st.km} km · +${st.h.toFixed(1)} h · ~${rupee(st.cost)} petrol`)) : null,
+    items.map(x => {
+      const lg = LEGS[x.det.leg], day = lg && DAYS.find(d => legsForDay(d).includes(lg));
+      const onRoute = x.det.km <= 3;
+      return h("div", { class: "tile", style: "grid-template-columns:70px 1fr" + (x.on ? ";box-shadow:inset 0 0 0 2px var(--ok)" : "") },
+        photoInto(h("div", { class: "tp", style: "width:70px;height:70px;font-size:26px" }, x.emoji), x.wiki),
+        h("div", null,
+          h("div", { class: "row", style: "flex-wrap:nowrap" }, h("b", { style: "flex:1" }, L(x.name)),
+            h("button", { class: "btn sm " + (x.on ? "" : "line"), onclick: async e => { e.stopPropagation(); await S.store.set("picks", "side-" + x.id, { on: !x.on, by: S.me || "", at: Date.now() }); renderSheetInner(); drawSides(); } }, x.on ? "✓ Added" : "＋ Add")),
+          h("div", { class: "muted" }, `${onRoute ? "On the route" : `+${x.det.km} km · +${x.det.h.toFixed(1)} h drive`} · visit ${x.adds || "?"} · ~${rupee(x.cost)} petrol${x.fee ? " · " + x.fee : ""}`),
+          h("div", { class: "muted" }, day ? `Fits on ${t("day")} ${DAYS.indexOf(day)} (${fmtDay(day.date, { weekday: "short", day: "numeric", month: "short" })}): ${L(place(lg.from).name).split(",")[0]} → ${L(place(lg.to).name).split(",")[0]}` : ""),
+          h("div", { class: "row", style: "margin-top:4px" }, h("button", { class: "btn sm line", onclick: () => focusOn(x.lat, x.lng, 12) }, "📍 Map"), ext(gdir(x.lat, x.lng), "🧭"))));
+    }));
+}
+let sideLayer = null;
+async function drawSides() {
+  if (!S.map) return;
+  if (sideLayer) S.map.removeLayer(sideLayer);
+  sideLayer = window.L.layerGroup().addTo(S.map);
+  for (const x of sideCatalog().filter(y => y.on)) {
+    window.L.marker([x.lat, x.lng], { icon: pinIcon("✓", "side"), zIndexOffset: 1500 }).on("click", () => { S.sheetMode = "sides"; setSheet("big"); renderSheetInner(); }).addTo(sideLayer);
+    const lg = LEGS[x.det.leg]; if (!lg || x.det.km <= 3) continue;
+    const g = await legGeom(lg); const pts = g.segs.flatMap(sg => sg.p);
+    let best = pts[0], bd = 1e9; pts.forEach(p => { const d = km(p, [x.lat, x.lng]); if (d < bd) { bd = d; best = p; } });
+    window.L.polyline([best, [x.lat, x.lng]], { pane: "routes", color: "#2E7D32", weight: 4, dashArray: "4 8" }).addTo(sideLayer);
+  }
+}
 
 // ================= AHEAD ON ROUTE (petrol / food) =================
 // Uses the road route, your live location and today's direction of travel: shows only places
@@ -1140,7 +1307,9 @@ function viewMore() {
     h("div", { class: "tp", style: "width:52px;height:52px;font-size:24px" }, icon), h("div", null, h("b", null, label), sub ? h("div", { class: "muted" }, sub) : null));
   return h("div", null,
     h("div", { class: "title-xl" }, t("tabMore")),
-    item("🗓️", t("days"), "Hour by hour, all 6 days", () => go("trip", { sheetMode: "days", sheetSize: "big" })),
+    item("🔀", "Choose your trip", `4 route orders compared · now Trip ${window.ROUTE_OPT || "A"}`, () => go("trip", { sheetMode: "options", sheetSize: "big" })),
+    item("➕", "Add places", "Udaipur, Pushkar, Chittorgarh, Laxmangarh and more, with km, time and ₹", () => go("trip", { sheetMode: "sides", sheetSize: "big" })),
+    item("🗓️", t("days"), "Hour by hour, every day", () => go("trip", { sheetMode: "days", sheetSize: "big" })),
     item("✅", t("checkins"), `${S.data.checkins.length} · ${t("checkinHint")}`, checkInSheet),
     item("🛣️", t("roadGuide"), t("ghats") + " · " + t("speedLimits") + " · " + t("petrolPrices"), roadSheet),
     item("🆘", t("sosTitle"), "112 · 108 · hospitals · police", sosSheet),

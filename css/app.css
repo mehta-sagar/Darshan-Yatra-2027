@@ -204,3 +204,4 @@ body.lock { overflow: hidden; position: fixed; width: 100%; }
 .legend .lg-h { font-size: 11px; }
 .legend.closed span { display: none; }
 .pin.toll { border-color: #5B3FD1; font-weight: 800; font-size: 13px; }
+.pin.side { background: var(--ok); color: #fff; border-color: #fff; width: 26px; height: 26px; font-size: 14px; font-weight: 800; }
