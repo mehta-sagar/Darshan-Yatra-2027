@@ -2,11 +2,11 @@
 // then Firestore under families/{code}/{collection}.
 
 const DB_NAME = "yatra-local";
-const COLS = ["journal", "expenses", "packing", "contacts", "members", "picks"];
+const COLS = ["journal", "expenses", "packing", "contacts", "members", "picks", "checkins"];
 
 function idb() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open(DB_NAME, 2);
+    const r = indexedDB.open(DB_NAME, 3);
     r.onupgradeneeded = () => { COLS.forEach(c => { if (!r.result.objectStoreNames.contains(c)) r.result.createObjectStore(c, { keyPath: "id" }); }); };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);

@@ -80,3 +80,39 @@ window.I18N = {
     offline: "ઓફલાઇન. ફેરફાર પછી સિંક થશે."
   }
 };
+
+// Strings for the 2nd design (Trip / Today / Places / Money / More).
+Object.assign(window.I18N.en, {
+  tabTrip: "Trip", tabPlaces: "Places", tabMoney: "Money", tabMore: "More",
+  steps: "Stops", days: "Day plan", photoSpots: "Photo spots", extraTemples: "Extra temples", foodFuel: "Food & fuel",
+  scamGuide: "Scams", addExpense: "Add expense", checkIn: "I'm here", checkins: "Check-ins", note: "Note (optional)",
+  totalSpent: "Total spent", perPerson: "Who paid", onlyPhone: "Only on this phone. Connect family sync so every phone shows the same totals.",
+  synced: "Live on every family phone", connectSync: "Connect family sync", byCategory: "By category",
+  roadGuide: "Road guide", ghats: "Ghats, hills & fog", speedLimits: "Speed limits (car)", dayPlan: "Day plan",
+  adds: "adds", light: "Best light", shortlist: "Shortlist", shortlisted: "Shortlisted", call: "Call", listing: "Listing",
+  all: "All", temples: "Temples", nights: "nights", kmTotal: "km", tripDays: "days", hotelsOpts: "Hotels",
+  fuel: "Fuel", ghatsChip: "Ghats", parkingChip: "Parking", food: "Food", photo: "Photo",
+  planned: "Planned budget", spentOf: "spent of planned", newName: "Add a name", whoPaid: "Who paid?",
+  checkinHint: "Save where the family is right now. Everyone sees it on the map.", noCheckins: "No check-ins yet.",
+  closeDarshan: "Closer darshan (unofficial)", offerings: "Offerings", officialNo: "Official numbers",
+  nearby: "Photo spots on this day", optionsFor: "options for the night of", tapPin: "Pins are approximate where marked. Google Maps opens the exact place.",
+  tapToDelete: "Tap again to delete", everywhere: "Everywhere", atEach: "At each temple", roadScams: "On the road",
+  redFlags: "Red flags", knownPrices: "Known prices", rules: "Rules"
+});
+Object.assign(window.I18N.gu, {
+  tabTrip: "યાત્રા", tabPlaces: "સ્થળો", tabMoney: "ખર્ચ", tabMore: "વધુ",
+  steps: "સ્થળો", days: "દિવસની યોજના", photoSpots: "ફોટો સ્થળો", extraTemples: "વધારાના મંદિરો", foodFuel: "જમવાનું અને પેટ્રોલ",
+  scamGuide: "છેતરપિંડી", addExpense: "ખર્ચ ઉમેરો", checkIn: "હું અહીં છું", checkins: "ચેક-ઇન", note: "નોંધ (વૈકલ્પિક)",
+  totalSpent: "કુલ ખર્ચ", perPerson: "કોણે ચૂકવ્યું", onlyPhone: "ફક્ત આ ફોનમાં. દરેક ફોનમાં સરખો કુલ ખર્ચ જોવા પરિવાર સિંક જોડો.",
+  synced: "પરિવારના દરેક ફોનમાં લાઇવ", connectSync: "પરિવાર સિંક જોડો", byCategory: "પ્રકાર મુજબ",
+  roadGuide: "રસ્તાની માહિતી", ghats: "ઘાટ, પહાડ અને ધુમ્મસ", speedLimits: "ઝડપ મર્યાદા (કાર)", dayPlan: "દિવસની યોજના",
+  adds: "વધારાનો સમય", light: "શ્રેષ્ઠ પ્રકાશ", shortlist: "પસંદ કરો", shortlisted: "પસંદ કરેલ", call: "ફોન", listing: "લિસ્ટિંગ",
+  all: "બધું", temples: "મંદિરો", nights: "રાત", kmTotal: "કિમી", tripDays: "દિવસ", hotelsOpts: "હોટેલ",
+  fuel: "પેટ્રોલ", ghatsChip: "ઘાટ", parkingChip: "પાર્કિંગ", food: "જમવાનું", photo: "ફોટો",
+  planned: "અંદાજિત બજેટ", spentOf: "ખર્ચ, અંદાજમાંથી", newName: "નામ ઉમેરો", whoPaid: "કોણે ચૂકવ્યું?",
+  checkinHint: "પરિવાર અત્યારે ક્યાં છે તે સાચવો. બધા નકશા પર જોશે.", noCheckins: "હજુ કોઈ ચેક-ઇન નથી.",
+  closeDarshan: "નજીકના દર્શન (બિનસત્તાવાર)", offerings: "ભેટ / પ્રસાદ", officialNo: "સત્તાવાર નંબર",
+  nearby: "આ દિવસના ફોટો સ્થળો", optionsFor: "વિકલ્પ, રાત્રિ", tapPin: "ચિહ્નિત પિન અંદાજિત છે. ગૂગલ મેપ્સ ચોક્કસ સ્થળ બતાવે.",
+  tapToDelete: "કાઢવા ફરી દબાવો", everywhere: "બધે", atEach: "દરેક મંદિરે", roadScams: "રસ્તા પર",
+  redFlags: "ચેતવણીના સંકેત", knownPrices: "જાણીતા ભાવ", rules: "નિયમો"
+});

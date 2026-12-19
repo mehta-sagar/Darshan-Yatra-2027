@@ -1,19 +1,24 @@
 import { local, openCloud, parseConfig, newId } from "./store.js";
 
-const { TRIP, TEMPLES, LEGS, CAUTIONS, STOPS, DAYS, PACKING, SOS, HOTELS, SPEED, I18N } = window;
+const { TRIP, TEMPLES, LEGS, CAUTIONS, STOPS, DAYS, PACKING, SOS, HOTELS, SPEED, PHOTO, EXTRA_TEMPLES, SCAMS, I18N } = window;
 
 // ---------- state ----------
+const OLD_TABS = { map: "trip", plan: "trip", temples: "places", family: "money" };
+const TABS = ["trip", "today", "places", "money", "more"];
+const pickTab = v => { v = OLD_TABS[v] || v; return TABS.includes(v) ? v : null; };
 const S = {
   lang: localStorage.getItem("lang") || "en",
-  tab: new URLSearchParams(location.search).get("tab") || localStorage.getItem("tab") || "today",
+  tab: pickTab(new URLSearchParams(location.search).get("tab")) || pickTab(localStorage.getItem("tab")) || "trip",
   me: localStorage.getItem("me") || "",
   device: localStorage.getItem("device") || (() => { const d = newId(); localStorage.setItem("device", d); return d; })(),
   store: local,
-  data: { journal: [], expenses: [], packing: [], contacts: [], members: [], picks: [] },
+  data: { expenses: [], packing: [], contacts: [], members: [], picks: [], checkins: [] },
   unsub: [],
-  familyTab: "journal",
-  templeId: TEMPLES[0].id,
-  openDay: null,
+  placesTab: "temples",
+  sheetMode: "steps",
+  sheetSize: "",
+  filter: "all",
+  focus: null,
   map: null
 };
 
@@ -21,7 +26,6 @@ const S = {
 const t = k => (I18N[S.lang] && I18N[S.lang][k]) || I18N.en[k] || k;
 const L = o => o == null ? "" : typeof o === "string" ? o : (o[S.lang] || o.en || "");
 const $ = s => document.querySelector(s);
-
 function h(tag, attrs, ...kids) {
   const e = document.createElement(tag);
   if (attrs) for (const [k, v] of Object.entries(attrs)) {
@@ -29,7 +33,7 @@ function h(tag, attrs, ...kids) {
     if (k === "class") e.className = v;
     else if (k === "style") e.style.cssText = v;
     else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
-    else if (k === "html") e.innerHTML = v; // only used with our own static strings
+    else if (k === "html") e.innerHTML = v; // only our own static SVG strings
     else e.setAttribute(k, v === true ? "" : v);
   }
   for (const k of kids.flat()) {
@@ -40,7 +44,7 @@ function h(tag, attrs, ...kids) {
 }
 const safeUrl = u => (typeof u === "string" && /^https:\/\//.test(u)) ? u : null;
 const rupee = n => "₹" + Math.round(n).toLocaleString("en-IN");
-const place = id => id === "home" ? { ...TRIP.home, name: TRIP.home.name } : TEMPLES.find(x => x.id === id);
+const place = id => id === "home" ? { id: "home", ...TRIP.home, emoji: "🏠" } : TEMPLES.find(x => x.id === id);
 const gmap = (lat, lng) => `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
 const gdir = (lat, lng) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
 const gnear = (q, lat, lng) => lat != null ? `https://www.google.com/maps/search/${encodeURIComponent(q)}/@${lat},${lng},14z` : `https://www.google.com/maps/search/${encodeURIComponent(q + " near me")}`;
@@ -48,232 +52,137 @@ const gname = (name, town) => `https://www.google.com/maps/search/?api=1&query=$
 const IST = 330 * 60000;
 const istDate = d => new Date(d.getTime() + IST).toISOString().slice(0, 10);
 const atIST = (date, hm) => new Date(`${date}T${hm}:00+05:30`);
-const verifyBadge = on => on ? h("span", { class: "badge" }, "⚠︎ " + t("verify")) : null;
-const typeIcon = { darshan: "🛕", food: "🍽️", fuel: "⛽", rest: "☕", warn: "⚠️", sight: "📸" };
+const loc = () => S.lang === "gu" ? "gu-IN" : "en-IN";
+const fmtDay = (d, o) => new Date(d + "T12:00:00+05:30").toLocaleDateString(loc(), o || { weekday: "short", day: "numeric", month: "short" });
+const badge = (txt, cls = "") => h("span", { class: "badge " + cls }, txt);
+const verifyBadge = on => on ? badge("⚠︎ " + t("verify")) : null;
+const approxBadge = on => on ? badge("≈ approx pin", "grey") : null;
+const typeIcon = { darshan: "🛕", food: "🍽️", fuel: "⛽", rest: "☕", warn: "⚠️", sight: "📸", parking: "🅿️" };
+const ext = (href, label, cls = "btn sm line") => safeUrl(href) ? h("a", { class: cls, href, target: "_blank", rel: "noopener" }, label) : null;
+const tel = n => String(n || "").replace(/[^0-9+]/g, "");
+const km = (a, b) => { const R = 6371, r = Math.PI / 180, dl = (b[0] - a[0]) * r, dn = (b[1] - a[1]) * r; const x = Math.sin(dl / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); };
 
 function toast(msg) {
   const el = $("#toast"); el.textContent = msg; el.classList.remove("hidden");
   clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.add("hidden"), 2600);
 }
-function sheet(content) {
-  const body = $("#sheetBody"); body.replaceChildren(content);
-  $("#sheet").classList.remove("hidden");
+let lockY = 0;
+function lockBody(on) {
+  const b = document.body;
+  if (on && !b.classList.contains("lock")) { lockY = window.scrollY; b.style.top = -lockY + "px"; b.classList.add("lock"); }
+  if (!on && b.classList.contains("lock")) { b.classList.remove("lock"); b.style.top = ""; window.scrollTo(0, lockY); }
 }
-function closeSheet() { $("#sheet").classList.add("hidden"); }
+function sheet(content) { $("#sheetBody").replaceChildren(content); $("#sheet").classList.remove("hidden"); $(".sheet-card").scrollTop = 0; lockBody(true); }
+function closeSheet() { $("#sheet").classList.add("hidden"); lockBody(false); }
 
-function memberNames() {
-  const names = new Set(S.data.members.map(m => m.name).filter(Boolean));
-  if (S.me) names.add(S.me);
-  return [...names];
+// Two-tap delete (no browser confirm dialogs).
+function delBtn(onDel) {
+  const b = h("button", { class: "btn sm line", "aria-label": t("delete") }, "✕");
+  b.addEventListener("click", e => {
+    e.preventDefault(); e.stopPropagation();
+    if (b.dataset.arm) return onDel();
+    b.dataset.arm = "1"; b.textContent = t("delete") + "?"; b.className = "btn sm red";
+    setTimeout(() => { if (b.isConnected) { delete b.dataset.arm; b.textContent = "✕"; b.className = "btn sm line"; } }, 3000);
+  });
+  return b;
+}
+
+// ---------- Wikipedia photos (free, credited) ----------
+const WK = "wiki-v1";
+const wikiCache = JSON.parse(localStorage.getItem(WK) || "{}");
+const wikiWait = {};
+function wikiImg(title) {
+  if (!title) return Promise.resolve(null);
+  if (title in wikiCache) return Promise.resolve(wikiCache[title]);
+  if (!wikiWait[title]) wikiWait[title] = fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`)
+    .then(r => r.ok ? r.json() : null)
+    .then(j => {
+      let src = null;
+      if (j && j.originalimage && j.originalimage.width <= 1000) src = j.originalimage.source;
+      else if (j && j.thumbnail) src = j.thumbnail.source.replace(/\/\d+px-/, "/800px-");
+      wikiCache[title] = src; localStorage.setItem(WK, JSON.stringify(wikiCache));
+      return src;
+    }).catch(() => null);
+  return wikiWait[title];
+}
+// Fills a container with the place photo when it arrives; leaves the gradient otherwise.
+function photoInto(el, title, credit) {
+  wikiImg(title).then(src => {
+    if (!src || !el.isConnected && !el.parentNode) return;
+    const img = h("img", { src, alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
+    img.onerror = () => img.remove();
+    el.prepend(img);
+    if (credit) el.append(h("span", { class: "credit" }, "Wikipedia"));
+  });
+  return el;
 }
 
 // ---------- store wiring ----------
 function bindStore(store) {
   S.unsub.forEach(u => u && u()); S.unsub = [];
   S.store = store;
-  for (const col of Object.keys(S.data)) {
-    S.unsub.push(store.subscribe(col, rows => { S.data[col] = rows; onData(col); }));
-  }
+  for (const col of Object.keys(S.data)) S.unsub.push(store.subscribe(col, rows => { S.data[col] = rows; onData(col); }));
   updateSyncLabel();
   if (S.me) store.set("members", S.device, { name: S.me, at: Date.now() }).catch(() => {});
 }
+let rerenderT = null;
 function onData(col) {
-  if (S.tab === "family" && ["journal", "expenses", "packing", "members"].includes(col)) renderFamilyBody();
-  if (S.tab === "map" && col === "picks") refreshHotelLayer();
-  if (S.tab === "temples" && col === "picks") render();
+  if (col === "picks" || col === "checkins") { refreshHotelLayer(); refreshCheckins(); }
+  if (S.tab === "trip") { if (col === "picks" || col === "checkins") renderSheetInner(); return; }
+  // re-render data views, but not while someone is typing in a form
+  clearTimeout(rerenderT);
+  rerenderT = setTimeout(() => {
+    const a = document.activeElement;
+    if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && $("#view").contains(a)) return;
+    if (["today", "money", "more", "places"].includes(S.tab)) render(true);
+  }, 60);
 }
 function updateSyncLabel() {
-  $("#syncState").textContent = S.store.kind === "cloud" ? "● " + t("syncOn") : "○ " + t("syncOff");
+  const el = $("#syncState");
+  if (el) el.textContent = S.store.kind === "cloud" ? "● " + t("syncOn") : "14–18 Jan · " + t("syncOff");
 }
 async function tryCloud() {
   const cfg = localStorage.getItem("fbConfig"), code = localStorage.getItem("familyCode");
   if (!cfg || !code) return false;
-  try {
-    const store = await openCloud(JSON.parse(cfg), code);
-    bindStore(store);
-    return true;
-  } catch (e) {
-    console.warn(e); toast("Sync: " + (e.code || e.message || e));
-    return false;
-  }
+  try { bindStore(await openCloud(JSON.parse(cfg), code)); return true; }
+  catch (e) { console.warn(e); toast("Sync: " + (e.code || e.message || e)); return false; }
+}
+function memberNames() {
+  const names = new Set(S.data.members.map(m => m.name).filter(Boolean));
+  S.data.expenses.forEach(e => e.by && names.add(e.by));
+  if (S.me) names.add(S.me);
+  return [...names];
 }
 
 // ---------- render ----------
-function render() {
+function render(keepScroll) {
+  const y = window.scrollY;
   document.documentElement.lang = S.lang === "gu" ? "gu" : "en";
   document.querySelectorAll("[data-i18n]").forEach(e => e.textContent = t(e.dataset.i18n));
   $("#langBtn").textContent = S.lang === "en" ? "ગુજ" : "EN";
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === S.tab));
+  $("#top").classList.toggle("solid", S.tab !== "trip" && S.tab !== "today");
   updateSyncLabel();
   const v = $("#view");
-  v.classList.toggle("full", S.tab === "map");
-  if (S.tab !== "map" && S.map) { S.map.remove(); S.map = null; }
-  const views = { today: viewToday, plan: viewPlan, map: viewMap, temples: viewTemples, family: viewFamily };
+  v.classList.toggle("full", S.tab === "trip");
+  if (S.tab !== "trip" && S.map) { S.map.remove(); S.map = null; layers = {}; }
+  if (S.tab === "trip" && S.map && keepScroll) { renderSheetInner(); return; }
+  const views = { trip: viewTrip, today: viewToday, places: viewPlaces, money: viewMoney, more: viewMore };
   v.replaceChildren(views[S.tab]());
-  if (S.tab === "map") setTimeout(initMap, 0);
-  window.scrollTo(0, 0);
+  if (S.tab === "trip") setTimeout(initMap, 0);
+  window.scrollTo(0, keepScroll ? y : 0);
 }
+function go(tab, extra) { S.tab = tab; Object.assign(S, extra || {}); localStorage.setItem("tab", tab); render(); }
+function toggleLang() { S.lang = S.lang === "en" ? "gu" : "en"; localStorage.setItem("lang", S.lang); render(); }
 
-// ----- Today -----
-function nextPlace(day, now) {
-  for (const it of day.items) {
-    if (!it.place || it.t === "—" || (it.place === "home" && it !== day.items[day.items.length - 1])) continue;
-    if (atIST(day.date, it.t) >= now - 30 * 60000) return { it, p: place(it.place) };
-  }
-  const last = [...day.items].reverse().find(i => i.place);
-  return last ? { it: last, p: place(last.place) } : null;
-}
-
-function viewToday() {
-  const now = new Date();
-  const start = new Date(TRIP.start), end = new Date(TRIP.end);
-  const wrap = h("div");
-  const today = istDate(now);
-  let day = DAYS.find(d => d.date === today);
-  const before = now < start && !day;
-
-  if (now > end && !day) {
-    wrap.append(h("div", { class: "hero" }, h("div", { class: "title" }, t("tripOver")), h("div", { class: "om" }, "ॐ")));
-    return wrap;
-  }
-  if (before) {
-    const ms = start - now, days = Math.floor(ms / 864e5), hrs = Math.floor((ms % 864e5) / 36e5);
-    wrap.append(h("div", { class: "hero" },
-      h("div", { class: "label" }, t("startsIn")),
-      h("div", { class: "big" }, days > 0 ? `${days} ${t("daysToGo")}` : `${hrs} ${t("hoursToGo")}`),
-      h("div", { class: "title" }, L(TRIP.title)),
-      h("div", { class: "label" }, "14 – 18 Jan 2027 · Salasar · Khatu · Sanwariya · Shreenathji · Dakor"),
-      h("div", { class: "om" }, "ॐ")));
-    day = DAYS[1];
-  }
-  const idx = DAYS.indexOf(day);
-  const np = nextPlace(day, now);
-  if (!before) {
-    wrap.append(h("div", { class: "hero" },
-      h("div", { class: "label" }, `${t("day")} ${idx} · ${new Date(day.date).toLocaleDateString(S.lang === "gu" ? "gu-IN" : "en-IN", { weekday: "long", day: "numeric", month: "short" })}`),
-      h("div", { class: "title" }, L(day.title)),
-      np ? h("div", { class: "label" }, `${t("next")}: ${L(np.p.name)}`) : null,
-      h("div", { class: "om" }, "ॐ")));
-  }
-
-  if (np) {
-    const wx = h("span", { class: "muted" }, "");
-    loadWeather(np.p.lat, np.p.lng, wx);
-    wrap.append(h("div", { class: "card" },
-      h("div", { class: "row" }, h("h2", { style: "margin:0" }, (np.p.emoji || "🏠") + " " + L(np.p.name)), h("span", { class: "spacer" }), wx),
-      h("div", { class: "row", style: "margin-top:10px" },
-        h("a", { class: "btn", href: gdir(np.p.lat, np.p.lng), target: "_blank", rel: "noopener" }, "🧭 " + t("navigate")),
-        np.p.id && np.p.id !== "home" ? h("button", { class: "btn ghost", onclick: () => { S.templeId = np.p.id; go("temples"); } }, t("details")) : null)));
-  }
-
-  // find near me
-  const chip = (icon, label, q) => h("a", { class: "chip", href: gnear(q), target: "_blank", rel: "noopener" }, h("span", null, icon), label);
-  wrap.append(h("div", { class: "card" }, h("h2", null, t("findNear")),
-    h("div", { class: "chips" },
-      chip("⛽", t("petrol"), "petrol pump"), chip("🍛", t("veg"), "pure veg family restaurant"), chip("🅿️", t("parking"), "parking"),
-      chip("🚻", t("toilet"), "clean public toilet"), chip("🏧", t("atm"), "ATM"), chip("🔧", t("mechanic"), "car mechanic"))));
-
-  // timeline
-  wrap.append(h("div", { class: "card" }, h("h2", null, L(day.title)), timeline(day, now)));
-  return wrap;
-}
-
-function timeline(day, now) {
-  const ul = h("ul", { class: "timeline" });
-  const items = day.items;
-  let nowIdx = -1;
-  items.forEach((it, i) => { if (it.t !== "—" && atIST(day.date, it.t) <= now) nowIdx = i; });
-  items.forEach((it, i) => {
-    const p = it.place ? place(it.place) : null;
-    const cls = istDate(now) === day.date ? (i < nowIdx ? "past" : i === nowIdx ? "now" : "") : "";
-    ul.append(h("li", { class: cls },
-      h("div", { class: "tm" }, it.t),
-      h("div", { class: "ic" }, typeIcon[it.type] || (p ? (p.emoji || "📍") : "•")),
-      h("div", { class: "tx" }, L(it),
-        p ? h("div", { class: "act" },
-          h("a", { class: "btn small", href: gdir(p.lat, p.lng), target: "_blank", rel: "noopener" }, "🧭 " + t("navigate"))) : null)));
-  });
-  return ul;
-}
-
-async function loadWeather(lat, lng, el) {
-  const key = `wx-${lat}-${lng}`;
-  const c = JSON.parse(sessionStorage.getItem(key) || "null");
-  if (c && Date.now() - c.at < 30 * 60000) { el.textContent = c.txt; return; }
-  try {
-    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,weather_code&daily=temperature_2m_min,temperature_2m_max&timezone=Asia%2FKolkata&forecast_days=1`);
-    const j = await r.json();
-    const code = j.current.weather_code;
-    const ic = code >= 45 && code <= 48 ? "🌫️" : code >= 51 ? "🌧️" : code >= 2 ? "⛅" : "☀️";
-    const txt = `${ic} ${Math.round(j.current.temperature_2m)}° (${Math.round(j.daily.temperature_2m_min[0])}°/${Math.round(j.daily.temperature_2m_max[0])}°)`;
-    el.textContent = txt;
-    sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), txt }));
-  } catch (e) { /* offline */ }
-}
-
-// ----- Plan -----
-function fuelFor(km) {
-  const litres = km / TRIP.car.kmplHighway;
+// ---------- trip math ----------
+function fuelFor(kmv) {
+  const litres = kmv / TRIP.car.kmplHighway;
   const avg = TRIP.petrol.reduce((a, p) => a + p.price, 0) / TRIP.petrol.length;
   return { litres, cost: litres * avg };
 }
-
-function viewPlan() {
-  const wrap = h("div");
-  const now = new Date();
-  DAYS.forEach((d, i) => {
-    const open = S.openDay == null ? (d.date === istDate(now) || (i === 1 && now < new Date(TRIP.start))) : S.openDay === i;
-    const legs = legsForDay(d);
-    const night = HOTELS.filter(x => x.night === d.date);
-    const body = h("div", { class: "day-body" + (open ? "" : " hidden") },
-      legs.map(lg => {
-        const f = fuelFor(lg.km);
-        return h("div", { class: "leg" },
-          h("b", null, `🚗 ${L(place(lg.from).name)} → ${L(place(lg.to).name)}`),
-          h("div", { class: "muted" }, `${lg.km} ${t("km")} · ~${lg.hrs} ${t("hrs")} · ${t("fuelCost")} ~${Math.round(f.litres)} L ≈ ${rupee(f.cost)} (${t("estimate")})`),
-          lg.viaNames ? h("div", { class: "muted" }, "via " + L(lg.viaNames)) : null);
-      }),
-      timeline(d, now),
-      night.length ? h("div", { class: "leg" }, h("b", null, `🏨 ${t("nightStay")}: ${L(place(night[0].temple).name)}`),
-        h("div", { class: "muted" }, night.map(x => `${x.n}. ${x.name}`).join(" · ")),
-        h("button", { class: "btn small ghost", style: "margin-top:6px", onclick: () => go("map") }, "🗺️ " + t("tabMap"))) : null);
-    const card = h("div", { class: "card" },
-      h("div", { class: "day-head", onclick: () => { S.openDay = open ? -1 : i; render(); } },
-        h("div", { class: "day-num" }, i === 0 ? "0" : String(i)),
-        h("div", null, h("div", { class: "t" }, L(d.title)),
-          h("div", { class: "muted" }, new Date(d.date).toLocaleDateString(S.lang === "gu" ? "gu-IN" : "en-IN", { weekday: "short", day: "numeric", month: "short" }))),
-        h("span", { class: "spacer" }), h("span", null, open ? "▾" : "▸")),
-      body);
-    wrap.append(card);
-  });
-
-  // budget
-  const lo = TRIP.budget.reduce((a, b) => a + b.lo, 0), hi = TRIP.budget.reduce((a, b) => a + b.hi, 0);
-  wrap.append(h("div", { class: "card" }, h("h2", null, "💰 " + t("budget")),
-    h("table", { class: "simple" },
-      TRIP.budget.map(b => h("tr", null, h("td", null, L(b), " ", verifyBadge(b.verify)), h("td", null, `${rupee(b.lo)} – ${rupee(b.hi)}`))),
-      h("tr", null, h("td", null, h("b", null, t("total"))), h("td", null, `${rupee(lo)} – ${rupee(hi)}`)))));
-
-  // fuel calc
-  const km = h("input", { type: "number", inputmode: "decimal", value: "2250" });
-  const kmpl = h("input", { type: "number", inputmode: "decimal", value: String(TRIP.car.kmplHighway) });
-  const price = h("input", { type: "number", inputmode: "decimal", value: "110" });
-  const out = h("div", { class: "muted", style: "font-size:15px;margin-top:6px" });
-  const calc = () => { const l = (+km.value || 0) / (+kmpl.value || 1); out.textContent = `${l.toFixed(0)} ${t("litres")} · ${t("cost")} ${rupee(l * (+price.value || 0))}`; };
-  [km, kmpl, price].forEach(x => x.addEventListener("input", calc)); calc();
-  wrap.append(h("div", { class: "card" }, h("h2", null, "⛽ " + t("fuelCalc")),
-    h("div", { class: "row" },
-      h("label", { class: "field", style: "flex:1" }, h("span", null, t("distance") + " km"), km),
-      h("label", { class: "field", style: "flex:1" }, h("span", null, t("mileage")), kmpl),
-      h("label", { class: "field", style: "flex:1" }, h("span", null, t("price")), price)),
-    out,
-    h("h3", null, t("petrolPrices")),
-    h("table", { class: "simple" }, TRIP.petrol.map(p => h("tr", null, h("td", null, L(p.place), h("div", { class: "muted" }, p.date)), h("td", null, "₹" + p.price)))),
-    h("p", { class: "muted" }, "Tip: fill a full tank in Gujarat before Shamlaji, both ways."),
-    h("h3", null, "🚦 Speed limits (car)"),
-    h("table", { class: "simple" }, SPEED.map(s => h("tr", null, h("td", null, L(s)), h("td", null, s.kmh + " km/h"))))));
-  return wrap;
-}
+const TOTAL_KM = LEGS.reduce((a, l) => a + l.km, 0);
+const NIGHTS = [...new Set(HOTELS.map(x => x.night))];
 function legsForDay(d) {
   const di = DAYS.indexOf(d);
   let cur = "home";
@@ -287,155 +196,415 @@ function legsForDay(d) {
   }
   return out;
 }
+function dayOfPlace(id) { const d = DAYS.find(x => x.items.some(i => i.place === id && i.type === "darshan")); return d ? d.date : null; }
+function nextPlace(day, now) {
+  for (const it of day.items) {
+    if (!it.place || (it.place === "home" && it !== day.items[day.items.length - 1])) continue;
+    if (atIST(day.date, it.t) >= now - 30 * 60000) return { it, p: place(it.place) };
+  }
+  const last = [...day.items].reverse().find(i => i.place);
+  return last ? { it: last, p: place(last.place) } : null;
+}
+function currentDay(now) {
+  const d = DAYS.find(x => x.date === istDate(now));
+  if (d) return d;
+  return now < new Date(TRIP.start) ? DAYS[1] : null;
+}
 
-// ----- Map -----
-let hotelLayer = null;
-function viewMap() {
+// ---------- money (one calculation used everywhere) ----------
+const CATS = [["fuel", "⛽", "catFuel"], ["toll", "🛣️", "catToll"], ["food", "🍛", "catFood"], ["hotel", "🏨", "catHotel"], ["prasad", "🪔", "catPrasad"], ["parking", "🅿️", "catParking"], ["shopping", "🛍️", "catShopping"], ["other", "🧾", "catOther"]];
+function money() {
+  const rows = [...S.data.expenses].sort((a, b) => (b.at || 0) - (a.at || 0));
+  const total = rows.reduce((a, r) => a + (+r.amt || 0), 0);
+  const byPayer = {}, byCat = {};
+  rows.forEach(r => {
+    byPayer[r.by || "?"] = (byPayer[r.by || "?"] || 0) + (+r.amt || 0);
+    byCat[r.cat || "other"] = (byCat[r.cat || "other"] || 0) + (+r.amt || 0);
+  });
+  const bal = {};
+  rows.filter(r => Array.isArray(r.split) && r.split.length).forEach(r => {
+    const share = (+r.amt || 0) / r.split.length;
+    bal[r.by] = (bal[r.by] || 0) + (+r.amt || 0);
+    r.split.forEach(n => { bal[n] = (bal[n] || 0) - share; });
+  });
+  const debt = Object.entries(bal).filter(([, v]) => v < -1).map(([n, v]) => [n, -v]);
+  const cred = Object.entries(bal).filter(([, v]) => v > 1).map(([n, v]) => [n, v]);
+  const moves = []; let i = 0, j = 0;
+  while (i < debt.length && j < cred.length) {
+    const x = Math.min(debt[i][1], cred[j][1]);
+    moves.push([debt[i][0], cred[j][0], x]);
+    debt[i][1] -= x; cred[j][1] -= x;
+    if (debt[i][1] < 1) i++; if (cred[j][1] < 1) j++;
+  }
+  return { rows, total, byPayer, byCat, moves };
+}
+function syncNote() {
+  return S.store.kind === "cloud"
+    ? h("div", { class: "row", style: "margin-top:8px" }, badge("● " + t("synced"), "green"))
+    : h("div", { style: "margin-top:10px" }, h("div", { class: "muted" }, t("onlyPhone")),
+      h("button", { class: "btn sm soft", style: "margin-top:6px", onclick: settingsSheet }, "🔄 " + t("connectSync")));
+}
+function payerBars(m) {
+  const max = Math.max(1, ...Object.values(m.byPayer));
+  const ents = Object.entries(m.byPayer).sort((a, b) => b[1] - a[1]);
+  if (!ents.length) return h("p", { class: "muted" }, t("noExpenses"));
+  return h("div", null, ents.map(([n, v]) => h("div", { style: "margin:8px 0" },
+    h("div", { class: "row" }, h("b", null, n), h("span", { class: "spacer" }), h("b", null, rupee(v)), h("span", { class: "muted" }, ` ${Math.round(v / (m.total || 1) * 100)}%`)),
+    h("div", { class: "bar" }, h("i", { style: `width:${(v / max * 100).toFixed(0)}%` })))));
+}
+
+function expenseForm(compact) {
+  let cat = "fuel", by = S.me || "";
+  const names = memberNames();
+  const amt = h("input", { type: "number", inputmode: "decimal", placeholder: "₹ 0", class: "amount-in", "aria-label": t("amount") });
+  const what = h("input", { type: "text", placeholder: t("what") });
+  const catRow = h("div", { class: "catpick" });
+  const drawCats = () => catRow.replaceChildren(...CATS.map(c => h("button", { class: c[0] === cat ? "on" : "", onclick: e => { e.preventDefault(); cat = c[0]; drawCats(); } }, c[1] + " " + t(c[2]))));
+  drawCats();
+  const whoRow = h("div", { class: "who" });
+  const newName = h("input", { type: "text", placeholder: t("newName"), style: "flex:1;min-height:38px;padding:8px 12px" });
+  const drawWho = () => whoRow.replaceChildren(...names.map(n => h("button", { class: n === by ? "on" : "", onclick: e => { e.preventDefault(); by = n; newName.value = ""; drawWho(); } }, n)));
+  drawWho();
+  newName.addEventListener("input", () => { if (newName.value.trim()) { by = ""; drawWho(); } });
+  const splitOn = h("input", { type: "checkbox" });
+  const pick = h("div", { class: "who hidden", style: "margin-top:6px" });
+  const splitSet = new Set(names);
+  const drawSplit = () => pick.replaceChildren(...names.map(n => h("button", { class: splitSet.has(n) ? "on" : "", onclick: e => { e.preventDefault(); splitSet.has(n) ? splitSet.delete(n) : splitSet.add(n); drawSplit(); } }, n)));
+  drawSplit();
+  splitOn.addEventListener("change", () => pick.classList.toggle("hidden", !splitOn.checked));
+  const add = h("button", { class: "btn block", style: "margin-top:10px", onclick: async () => {
+    const a = parseFloat(amt.value);
+    if (!(a > 0)) { amt.focus(); return toast(t("amount")); }
+    const payer = newName.value.trim() || by || S.me;
+    if (!payer) { newName.focus(); return toast(t("whoPaid")); }
+    const split = splitOn.checked && splitSet.size ? [...splitSet] : null;
+    add.disabled = true;
+    try {
+      await S.store.set("expenses", newId(), { amt: a, what: what.value.trim(), cat, by: payer, split, author: S.me || "", device: S.device, at: Date.now() });
+      if (!names.includes(payer)) await S.store.set("members", "n-" + payer.toLowerCase().replace(/\W+/g, "-"), { name: payer, at: Date.now() });
+      if (!S.me) { S.me = payer; localStorage.setItem("me", payer); }
+      toast("✓ " + rupee(a) + " · " + payer);
+      amt.value = ""; what.value = ""; newName.value = ""; splitOn.checked = false; pick.classList.add("hidden");
+    } finally { add.disabled = false; }
+    document.activeElement && document.activeElement.blur && document.activeElement.blur();
+    render(true);
+  } }, "＋ " + t("addExpense"));
+  return h("div", { class: "card" },
+    h("h2", null, "💸 " + t("addExpense")),
+    amt, h("div", { style: "height:8px" }), catRow,
+    compact ? null : what,
+    h("div", { class: "field" }, h("span", null, t("whoPaid")), whoRow, h("div", { class: "row", style: "margin-top:6px" }, newName)),
+    compact ? what : null,
+    h("label", { class: "check", style: "border:0;padding:6px 0" }, splitOn, h("span", { class: "lbl" }, t("split") + " (optional)")),
+    pick, add);
+}
+
+// ================= TRIP (map + steps) =================
+let layers = {};
+let hotelLayer = null, checkLayer = null;
+function viewTrip() {
   const wrap = h("div");
   wrap.append(h("div", { id: "map" }));
-  wrap.append(h("div", { class: "map-ctrl" },
-    h("button", { title: t("myLoc"), onclick: locateMe }, "📍"),
-    h("button", { title: t("hotels"), onclick: hotelsSheet }, "🏨"),
-    h("button", { title: t("findNear"), onclick: nearSheet }, "🔎"),
-    h("button", { title: "Legend", onclick: legendSheet }, "ℹ️")));
-  wrap.append(h("div", { class: "map-legend" },
-    h("div", null, h("i", { style: "background:#E2650B" }), "Route"),
-    h("div", null, h("i", { style: "background:#8D4A1F" }), t("legendHill")),
-    h("div", null, h("i", { style: "background:#C62828" }), t("legendWarn")),
-    h("div", null, h("i", { style: "background:#78909C" }), t("legendFog"))));
+  const chips = [["all", "✨ " + t("all")], ["temples", "🛕 " + t("temples")], ["hotels", "🏨 " + t("hotelsOpts")], ["photo", "📸 " + t("photoSpots")],
+    ["food", "🍽️ " + t("food")], ["fuel", "⛽ " + t("fuel")], ["parking", "🅿️ " + t("parkingChip")], ["ghats", "⛰️ " + t("ghatsChip")], ["extra", "🛕 " + t("extraTemples")]];
+  wrap.append(h("div", { class: "chips-bar" }, chips.map(([k, lab]) => h("button", { class: "chip-f" + (S.filter === k ? " on" : ""), "data-f": k, onclick: () => setFilter(k) }, lab))));
+  wrap.append(h("div", { class: "legend" },
+    h("span", null, h("i", { style: `background:${ROUTE_COL.go}` }), "Going"),
+    h("span", null, h("i", { style: `background:${ROUTE_COL.back}` }), "Return"),
+    h("span", null, h("i", { style: "background:#6D3B16" }), "Hills"),
+    h("span", null, h("i", { style: "background:#7E8C96" }), "Fog"),
+    h("span", null, h("i", { style: "background:#D32F2F" }), "Caution")));
+  wrap.append(h("div", { class: "map-fab" },
+    h("button", { title: t("myLoc"), "aria-label": t("myLoc"), onclick: locateMe }, "📍"),
+    h("button", { title: t("layers"), "aria-label": t("layers"), onclick: cycleBase }, "🗺️"),
+    h("button", { title: t("findNear"), "aria-label": t("findNear"), onclick: nearSheet }, "🔎"),
+    h("button", { title: t("checkIn"), "aria-label": t("checkIn"), onclick: checkInSheet }, "✅")));
+  const ts = h("div", { class: "trip-sheet " + S.sheetSize, id: "tripSheet" },
+    h("button", { class: "grab", "aria-label": "Resize", onclick: () => { S.sheetSize = S.sheetSize === "" ? "big" : S.sheetSize === "big" ? "small" : ""; ts.className = "trip-sheet " + S.sheetSize; } }, h("i")),
+    h("div", { class: "inner", id: "sheetInner" }));
+  wrap.append(ts);
+  dragSheet(ts);
+  setTimeout(renderSheetInner, 0);
   return wrap;
 }
+// Drag the trip sheet up and down with a finger, then snap to small / medium / big.
+function dragSheet(ts) {
+  const grab = ts.querySelector(".grab");
+  let y0 = 0, h0 = 0, moved = false;
+  grab.addEventListener("touchstart", e => { y0 = e.touches[0].clientY; h0 = ts.getBoundingClientRect().height; moved = false; ts.classList.add("dragging"); }, { passive: true });
+  grab.addEventListener("touchmove", e => { e.preventDefault(); const d = y0 - e.touches[0].clientY; if (Math.abs(d) > 6) moved = true; ts.style.height = Math.max(110, Math.min(window.innerHeight * .85, h0 + d)) + "px"; }, { passive: false });
+  grab.addEventListener("touchend", () => {
+    ts.classList.remove("dragging");
+    if (!moved) { ts.style.height = ""; return; }
+    const r = ts.getBoundingClientRect().height / window.innerHeight;
+    ts.style.height = "";
+    setSheet(r > .6 ? "big" : r > .28 ? "" : "small");
+  });
+  grab.addEventListener("click", e => { if (moved) { e.stopImmediatePropagation(); moved = false; } }, true);
+}
+function setSheet(size) { S.sheetSize = size; const ts = $("#tripSheet"); if (ts) ts.className = "trip-sheet " + size; }
+
+function renderSheetInner() {
+  const el = $("#sheetInner"); if (!el) return;
+  const y = el.scrollTop;
+  el.replaceChildren(
+    h("div", { class: "row", style: "margin:2px 0 10px" },
+      h("div", null, h("div", { class: "title-xl", style: "font-size:24px" }, L(TRIP.title)), h("div", { class: "eyebrow" }, "14 – 18 Jan 2027 · Adajan, Surat ↺")),
+      h("span", { class: "spacer" })),
+    h("div", { class: "stats" },
+      h("div", { class: "stat" }, h("b", null, TOTAL_KM.toLocaleString("en-IN")), h("span", null, t("kmTotal"))),
+      h("div", { class: "stat" }, h("b", null, "5"), h("span", null, t("tripDays"))),
+      h("div", { class: "stat" }, h("b", null, TEMPLES.length), h("span", null, t("temples"))),
+      h("div", { class: "stat" }, h("b", null, NIGHTS.length), h("span", null, t("nights")))),
+    h("div", { class: "seg", style: "margin-top:12px" },
+      h("button", { class: S.sheetMode === "steps" ? "on" : "", onclick: () => { S.sheetMode = "steps"; renderSheetInner(); } }, "📍 " + t("steps")),
+      h("button", { class: S.sheetMode === "days" ? "on" : "", onclick: () => { S.sheetMode = "days"; renderSheetInner(); } }, "🗓️ " + t("days"))),
+    S.sheetMode === "steps" ? stepsList() : daysList());
+  el.scrollTop = y;
+}
+
+function stepsList() {
+  const now = new Date();
+  const order = ["home", ...LEGS.map(l => l.to)];
+  const ul = h("ul", { class: "steps" });
+  order.forEach((id, i) => {
+    const p = place(id);
+    const date = i === 0 ? "2027-01-14" : i === order.length - 1 ? "2027-01-18" : dayOfPlace(id);
+    const isTemple = id !== "home";
+    const done = date && atIST(date, "23:59") < now;
+    const dot = h("div", { class: "dot" }, p.emoji);
+    if (isTemple) wikiImg(p.wiki).then(src => { if (src) dot.replaceChildren(h("img", { src, alt: "", referrerpolicy: "no-referrer", onerror: e => e.target.remove() })); });
+    const thumb = isTemple ? photoInto(h("div", { class: "thumb" }), p.wiki) : null;
+    const hotelsN = HOTELS.filter(x => x.temple === id).length;
+    const photos = PHOTO.filter(x => x.day === date);
+    ul.append(h("li", { class: "step" + (done ? " done" : "") }, dot,
+      h("div", { class: "body", onclick: () => { focusOn(p.lat, p.lng, 14); if (isTemple) templeSheet(p); } },
+        h("div", { class: "eyebrow" }, (i === 0 ? "Start · " : i === order.length - 1 ? "Finish · " : `${t("day")} ${DAYS.findIndex(d => d.date === date)} · `) + (date ? fmtDay(date) : "")),
+        h("b", null, L(p.name)),
+        isTemple ? h("div", { class: "muted" }, L(p.place)) : null,
+        thumb,
+        isTemple ? h("div", { class: "row", style: "margin-top:6px" },
+          hotelsN ? badge(`🏨 ${hotelsN} ${t("hotelsOpts")}`, "grey") : null,
+          p.scams && p.scams.length ? badge(`🚨 ${p.scams.length} ${t("scamGuide")}`, "red") : null,
+          photos.length ? badge(`📸 ${photos.length}`, "grey") : null) : null)));
+    const lg = LEGS[i];
+    if (lg) {
+      const f = fuelFor(lg.km);
+      const legPhotos = PHOTO.filter(ph => ph.day === (i === 0 ? "2027-01-14" : dayOfPlace(lg.to)) && !photos.includes(ph));
+      ul.append(h("div", { class: "leg-line" },
+        h("span", null, `🚗 ${lg.km.toLocaleString("en-IN")} km`), h("span", null, `⏱ ~${lg.hrs} h`), h("span", null, `⛽ ~${rupee(f.cost)}`),
+        lg.viaNames ? h("span", null, "via " + L(lg.viaNames)) : null,
+        legPhotos.map(ph => h("span", { style: "cursor:pointer", onclick: () => { focusOn(ph.lat, ph.lng, 13); photoSheet(ph); } }, `📸 ${ph.n} ${L(ph.name).split(/[:(&]/)[0].trim()} +${ph.adds}`))));
+    }
+  });
+  return h("div", null, ul, h("p", { class: "muted" }, "Photos: Wikipedia. " + t("tapPin")));
+}
+
+function daysList() {
+  const now = new Date();
+  return h("div", null, DAYS.map((d, i) => dayCard(d, i, now)));
+}
+function dayCard(d, i, now) {
+  const legs = legsForDay(d);
+  const night = HOTELS.filter(x => x.night === d.date);
+  const photos = PHOTO.filter(x => x.day === d.date);
+  return h("div", { class: "card" },
+    h("div", { class: "eyebrow" }, `${t("day")} ${i} · ${fmtDay(d.date, { weekday: "long", day: "numeric", month: "short" })}`),
+    h("h2", { style: "margin:2px 0 8px" }, L(d.title)),
+    legs.length ? h("div", { class: "row", style: "margin-bottom:6px" }, legs.map(lg => badge(`🚗 ${L(place(lg.from).name).split(",")[0]} → ${L(place(lg.to).name)} · ${lg.km} km · ~${lg.hrs} h · ⛽ ${rupee(fuelFor(lg.km).cost)}`, "grey"))) : null,
+    timeline(d, now),
+    night.length ? h("button", { class: "btn sm gold", style: "margin-top:8px", onclick: () => hotelsSheet(d.date) }, `🏨 ${t("nightStay")}: ${night.length} ${t("hotelsOpts")} · ${L(place(night[0].temple).name)}`) : null,
+    photos.length ? h("div", null, h("h3", null, "📸 " + t("nearby")),
+      h("div", { class: "row" }, photos.map(ph => h("button", { class: "btn sm line", onclick: () => photoSheet(ph) }, `${ph.n}. ${L(ph.name)} (+${ph.adds})`)))) : null);
+}
+function timeline(day, now) {
+  const ul = h("ul", { class: "tl" });
+  let nowIdx = -1;
+  day.items.forEach((it, i) => { if (atIST(day.date, it.t) <= now) nowIdx = i; });
+  const isToday = istDate(now) === day.date;
+  day.items.forEach((it, i) => {
+    const p = it.place ? place(it.place) : null;
+    ul.append(h("li", { class: isToday ? (i < nowIdx ? "past" : i === nowIdx ? "now" : "") : "" },
+      h("div", { class: "tm" }, it.t),
+      h("div", { class: "ic" }, typeIcon[it.type] || (p ? p.emoji : "•")),
+      h("div", null, L(it),
+        p ? h("div", { class: "act" }, ext(gdir(p.lat, p.lng), "🧭 " + t("navigate"), "btn sm soft"),
+          p.id !== "home" ? h("button", { class: "btn sm line", onclick: () => templeSheet(p) }, t("details")) : null) : null)));
+  });
+  return ul;
+}
+
+// ----- map -----
+const BASES = [
+  ["Street", "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", { subdomains: "abcd", maxZoom: 20, attribution: "© OpenStreetMap © CARTO" }],
+  ["OSM", "https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }],
+  ["Terrain", "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", { subdomains: "abc", maxZoom: 17, attribution: "© OpenTopoMap (CC-BY-SA)" }],
+  ["Satellite", "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "© Esri" }]
+];
+let baseIdx = +(localStorage.getItem("base") || 0) % BASES.length, baseLayer = null;
+function setBase(i) {
+  if (!S.map) return;
+  if (baseLayer) S.map.removeLayer(baseLayer);
+  const b = BASES[i];
+  baseLayer = window.L.tileLayer(b[1], b[2]).addTo(S.map);
+  baseIdx = i; localStorage.setItem("base", i);
+}
+function cycleBase() { setBase((baseIdx + 1) % BASES.length); toast("🗺️ " + BASES[baseIdx][0]); }
+const pinIcon = (html, cls) => window.L.divIcon({ className: "", html: `<div class="pin ${cls || ""}" style="transform:translate(-50%,-50%)">${html}</div>`, iconSize: [0, 0], popupAnchor: [0, -18] });
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 function initMap() {
   if (!window.L || !$("#map")) return;
-  const map = window.L.map("map", { zoomControl: false, tap: true }).setView([24.5, 73.8], 6);
-  S.map = map;
-  const street = window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" });
-  const terrain = window.L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", { maxZoom: 17, subdomains: "abc", attribution: "© OpenTopoMap (CC-BY-SA)" });
-  const sat = window.L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "© Esri" });
-  street.addTo(map);
-  const layers = {};
-  layers["🛕 " + t("tabTemples")] = window.L.layerGroup().addTo(map);
-  hotelLayer = window.L.layerGroup();
-  layers["🏨 Hotels"] = hotelLayer;
-  layers["🍽️⛽ Stops"] = window.L.layerGroup().addTo(map);
-  layers["⛰️ Ghats"] = window.L.layerGroup().addTo(map);
-  const routeLayer = window.L.layerGroup().addTo(map);
-  layers["🚗 " + t("route")] = routeLayer;
-  window.L.control.layers({ [t("street")]: street, [t("terrain")]: terrain, [t("satellite")]: sat }, layers, { position: "topleft", collapsed: true }).addTo(map);
-  window.L.control.zoom({ position: "bottomright" }).addTo(map);
-
-  const icon = (txt, cls = "pin") => window.L.divIcon({ className: "", html: `<div class="${cls}">${txt}</div>`, iconSize: [30, 30], iconAnchor: [15, 28], popupAnchor: [0, -24] });
-  const pts = [[TRIP.home.lat, TRIP.home.lng]];
-  window.L.marker([TRIP.home.lat, TRIP.home.lng], { icon: icon("🏠") }).bindPopup(popupPlace(TRIP.home)).addTo(layers["🛕 " + t("tabTemples")]);
-  TEMPLES.forEach(tp => {
-    pts.push([tp.lat, tp.lng]);
-    window.L.marker([tp.lat, tp.lng], { icon: icon(tp.emoji) }).bindPopup(() => popupPlace(tp, true)).addTo(layers["🛕 " + t("tabTemples")]);
-  });
-  STOPS.forEach(s => {
-    window.L.marker([s.lat, s.lng], { icon: icon(typeIcon[s.type] || "📍", "pin small") })
-      .bindPopup(() => h("div", null, h("b", null, L(s.name)), h("div", null, L(s.note)), verifyBadge(s.verify), h("div", { class: "row", style: "margin-top:6px" },
-        h("a", { class: "btn small", href: gdir(s.lat, s.lng), target: "_blank", rel: "noopener" }, t("navigate")))))
-      .addTo(layers["🍽️⛽ Stops"]);
-  });
-  const colors = { hill: "#8D4A1F", warn: "#C62828", fog: "#78909C" };
-  CAUTIONS.forEach(c => {
-    const line = window.L.polyline(c.line, { color: colors[c.kind], weight: 9, opacity: .75, dashArray: c.kind === "fog" ? "4 10" : null, lineCap: "round" });
-    line.bindTooltip(`${c.kind === "hill" ? "⛰️" : c.kind === "fog" ? "🌫️" : "⚠️"} ${c.km} km · ${c.speed} km/h`, { permanent: true, direction: "center", className: "ghat-tip" });
-    line.bindPopup(() => h("div", null, h("b", null, L(c.name)), h("div", null, `${c.km} km · ${c.speed} km/h`), h("div", null, L(c.t))));
-    line.addTo(layers["⛰️ Ghats"]);
-  });
-  refreshHotelLayer();
-  drawRoute(routeLayer);
-  const tips = () => {
-    if (!$("#map")) return;
-    $("#map").classList.toggle("hide-tips", map.getZoom() < 8);
-    if (map.getZoom() >= 11) { if (!map.hasLayer(hotelLayer)) hotelLayer.addTo(map); } else if (map.hasLayer(hotelLayer)) map.removeLayer(hotelLayer);
+  const map = window.L.map("map", { zoomControl: false, tap: true, attributionControl: true }).setView([24.5, 73.8], 6);
+  S.map = map; layers = {};
+  map.createPane("routes").style.zIndex = 390;
+  map.createPane("ghats").style.zIndex = 395;
+  setBase(baseIdx);
+  const g = k => (layers[k] = window.L.layerGroup());
+  const add = (k, ll, icon, onTap, z, label, major) => {
+    const m = window.L.marker(ll, { icon, zIndexOffset: z || 0, keyboard: false, title: label || "" }).on("click", onTap).addTo(layers[k]);
+    if (label) {
+      m.bindTooltip(esc(label), { permanent: true, direction: "right", offset: [14, 0], interactive: true, className: "pin-label" + (major ? " major" : "") });
+      m.on("tooltipopen", e => { const el = e.tooltip.getElement(); if (el && !el._tap) { el._tap = 1; el.addEventListener("click", ev => { ev.stopPropagation(); onTap(); }); } });
+    }
+    return m;
   };
-  map.on("zoomend", tips);
-  map.fitBounds(window.L.latLngBounds(pts).pad(0.08));
-  tips();
-}
+  g("route"); g("temples"); g("photo"); g("food"); g("fuel"); g("parking"); g("ghats"); g("extra");
+  hotelLayer = g("hotels"); checkLayer = g("checkins");
 
+  add("temples", [TRIP.home.lat, TRIP.home.lng], pinIcon("🏠", "home"), () => toast(L(TRIP.home.name)), 0, L(TRIP.home.name).split(",").slice(-2).join(",").trim(), true);
+  TEMPLES.forEach(tp => add("temples", [tp.lat, tp.lng], pinIcon(tp.emoji), () => templeSheet(tp), 900, L(tp.name), true));
+  PHOTO.forEach(ph => add("photo", [ph.lat, ph.lng], pinIcon(String(ph.n), "ph sm"), () => photoSheet(ph), 500, `${ph.n}. ${L(ph.name)}`));
+  EXTRA_TEMPLES.forEach(x => add("extra", [x.lat, x.lng], pinIcon("🛕", "extra sm"), () => extraSheet(x), 0, L(x.name)));
+  STOPS.forEach(s => {
+    const k = s.type === "fuel" ? "fuel" : s.type === "parking" ? "parking" : "food";
+    add(k, [s.lat, s.lng], pinIcon(typeIcon[s.type] || "📍", k + " sm"), () => stopSheet(s), 300, L(s.name).split(",")[0]);
+  });
+  const colors = { hill: "#6D3B16", warn: "#D32F2F", fog: "#7E8C96" };
+  CAUTIONS.forEach(async c => {
+    const line = window.L.polyline(await roadLine(c.line, "caution-v1-" + c.km + "-" + c.line[0].join()), { pane: "ghats", color: colors[c.kind], weight: 11, opacity: .8, dashArray: c.kind === "fog" ? "2 12" : null, lineCap: "round" });
+    line.bindTooltip(`${c.kind === "hill" ? "⛰️" : c.kind === "fog" ? "🌫️" : "⚠️"} ${c.km} km · ${c.speed} km/h`, { permanent: true, direction: "center", className: "ghat-tip" });
+    line.on("click", () => cautionSheet(c));
+    line.addTo(layers.ghats);
+  });
+  refreshHotelLayer(); refreshCheckins();
+  drawRoute(layers.route);
+  applyFilter(false);
+  map.on("zoomend", () => { zoomCls(); applyFilter(false); });
+  if (S.focus) { map.setView([S.focus.lat, S.focus.lng], S.focus.z || 13); S.focus = null; }
+  else fitAll();
+  zoomCls();
+}
+function zoomCls() {
+  const m = $("#map"); if (!m || !S.map) return;
+  const z = S.map.getZoom();
+  m.classList.toggle("hide-tips", z < 7);
+  m.classList.toggle("z-low", z < 9 && S.filter === "all");
+  m.classList.toggle("z-min", z < 6);
+  m.classList.toggle("z-mid", z < 7);
+}
+function sheetPad() { const ts = $("#tripSheet"); return ts ? ts.getBoundingClientRect().height : 0; }
+function fitAll(pts) {
+  if (!S.map) return;
+  pts = pts || [[TRIP.home.lat, TRIP.home.lng], ...TEMPLES.map(x => [x.lat, x.lng])];
+  S.map.fitBounds(window.L.latLngBounds(pts), { paddingTopLeft: [24, 130], paddingBottomRight: [60, sheetPad() + 20], maxZoom: 14 });
+}
+function focusOn(lat, lng, z) {
+  if (!S.map) return;
+  setSheet("small");
+  setTimeout(() => S.map && S.map.flyTo([lat, lng], z || 13, { duration: .8 }), 260);
+}
+function setFilter(k) {
+  S.filter = k;
+  document.querySelectorAll(".chip-f").forEach(b => b.classList.toggle("on", b.dataset.f === k));
+  applyFilter(true); zoomCls();
+}
+function applyFilter(fit) {
+  const map = S.map; if (!map) return;
+  const z = map.getZoom(), f = S.filter;
+  const want = {
+    route: true, checkins: true, temples: true,
+    hotels: f === "hotels" || (f === "all" && z >= 10),
+    photo: f === "all" || f === "photo", food: f === "all" || f === "food", fuel: f === "all" || f === "fuel",
+    parking: f === "parking" || (f === "all" && z >= 9), ghats: f === "all" || f === "ghats", extra: f === "all" || f === "extra"
+  };
+  for (const [k, lay] of Object.entries(layers)) { const on = !!want[k]; if (on && !map.hasLayer(lay)) lay.addTo(map); if (!on && map.hasLayer(lay)) map.removeLayer(lay); }
+  if (!fit) return;
+  const pts = { hotels: HOTELS, photo: PHOTO, food: STOPS.filter(s => s.type === "food" || s.type === "rest"), fuel: STOPS.filter(s => s.type === "fuel"), parking: STOPS.filter(s => s.type === "parking"), extra: EXTRA_TEMPLES, ghats: CAUTIONS.flatMap(c => c.line.map(p => ({ lat: p[0], lng: p[1] }))) }[f];
+  if (pts && pts.length) { setSheet("small"); setTimeout(() => fitAll(pts.map(p => [p.lat, p.lng])), 280); }
+  else if (f === "all" || f === "temples") fitAll();
+}
 function refreshHotelLayer() {
-  if (!hotelLayer || !window.L) return;
+  if (!hotelLayer || !window.L || !S.map) return;
   hotelLayer.clearLayers();
   const picked = new Set(S.data.picks.filter(p => p.on).map(p => p.id));
   HOTELS.forEach(ho => {
     const on = picked.has(ho.id);
-    const ic = window.L.divIcon({ className: "", html: `<div class="hpin" style="background:${on ? "#F3D27A" : "#fff"}">🏨${ho.n}${on ? "★" : ""}</div>`, iconSize: [52, 26], iconAnchor: [26, 24], popupAnchor: [0, -20] });
-    window.L.marker([ho.lat, ho.lng], { icon: ic, zIndexOffset: on ? 1000 : 0 }).bindPopup(() => hotelCard(ho)).addTo(hotelLayer);
+    window.L.marker([ho.lat, ho.lng], { icon: pinIcon(`🏨 ${ho.n}${on ? " ★" : ""}`, "hotel" + (on ? " on" : "")), zIndexOffset: on ? 1000 : 600 })
+      .on("click", () => hotelsSheet(ho.night, ho.id))
+      .bindTooltip(esc(ho.name), { permanent: true, direction: "right", offset: [30, 0], className: "pin-label" }).addTo(hotelLayer);
   });
 }
-
-function hotelCard(ho) {
-  const tp = place(ho.temple);
-  const on = S.data.picks.some(p => p.id === ho.id && p.on);
-  const nightLabel = new Date(ho.night).toLocaleDateString(S.lang === "gu" ? "gu-IN" : "en-IN", { day: "numeric", month: "short" });
-  return h("div", { style: "min-width:220px" },
-    h("b", null, `${ho.n}. ${ho.name}`),
-    h("div", { class: "muted" }, `${t("nightStay")} ${nightLabel} · ${L(tp.name)}`),
-    h("table", { class: "simple" },
-      h("tr", null, h("td", null, "📏"), h("td", null, ho.dist)),
-      h("tr", null, h("td", null, "💰"), h("td", null, ho.price)),
-      h("tr", null, h("td", null, "🅿️"), h("td", null, ho.parking)),
-      h("tr", null, h("td", null, "👨‍👩‍👧"), h("td", null, ho.family)),
-      h("tr", null, h("td", null, "⭐"), h("td", null, ho.rating))),
-    h("div", { class: "muted" }, "Pin is approximate. Google Maps shows the exact place."),
-    h("div", { class: "row", style: "margin-top:6px" },
-      ho.phone ? h("a", { class: "btn small", href: "tel:" + ho.phone.replace(/[^0-9+]/g, "") }, "📞 " + ho.phone) : h("span", { class: "badge" }, "Phone: checking"),
-      h("a", { class: "btn small ghost", href: gname(ho.name, L(tp.place)), target: "_blank", rel: "noopener" }, t("openMaps")),
-      safeUrl(ho.src) ? h("a", { class: "btn small ghost", href: ho.src, target: "_blank", rel: "noopener" }, "Listing") : null,
-      h("button", { class: "btn small gold", onclick: async e => {
-        e.stopPropagation();
-        await S.store.set("picks", ho.id, { on: !on, by: S.me || "", at: Date.now() });
-        toast(on ? "Removed from shortlist" : "★ Shortlisted for the family");
-        if (S.map) S.map.closePopup();
-      } }, on ? "★ Shortlisted" : "☆ Shortlist")));
+function refreshCheckins() {
+  if (!checkLayer || !window.L || !S.map) return;
+  checkLayer.clearLayers();
+  const rows = [...S.data.checkins].sort((a, b) => a.at - b.at);
+  if (rows.length > 1) window.L.polyline(rows.map(r => [r.lat, r.lng]), { color: "#2E7D32", weight: 4, dashArray: "2 8", opacity: .9 }).addTo(checkLayer);
+  rows.forEach(r => window.L.marker([r.lat, r.lng], { icon: pinIcon("", "ci"), zIndexOffset: 1200 })
+    .bindPopup(`<b>${esc(r.by || "")}</b> · ${esc(new Date(r.at).toLocaleString(loc(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}<br>${esc(r.near || "")}${r.note ? "<br>" + esc(r.note) : ""}`).addTo(checkLayer));
 }
-
-function popupPlace(p, isTemple) {
-  return h("div", null, h("b", null, (p.emoji || "🏠") + " " + L(p.name)),
-    isTemple ? h("div", { class: "muted" }, L(p.open)) : null,
-    h("div", { class: "row", style: "margin-top:6px" },
-      h("a", { class: "btn small", href: gdir(p.lat, p.lng), target: "_blank", rel: "noopener" }, t("navigate")),
-      isTemple ? h("button", { class: "btn small ghost", onclick: () => { S.templeId = p.id; go("temples"); } }, t("details")) : null,
-      isTemple && HOTELS.some(x => x.temple === p.id) ? h("button", { class: "btn small gold", onclick: () => S.map && S.map.setView([p.lat, p.lng], 15) }, "🏨 Hotels") : null));
+// Snap a list of points to the real road network (OSRM), cached on the phone.
+async function roadLine(pts, key) {
+  const c = JSON.parse(localStorage.getItem(key) || "null");
+  if (c) return c;
+  try {
+    const q = pts.map(p => `${p[1]},${p[0]}`).join(";");
+    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${q}?overview=full&geometries=geojson`);
+    const j = await r.json();
+    if (j.routes && j.routes[0]) { const out = j.routes[0].geometry.coordinates.map(x => [x[1], x[0]]); localStorage.setItem(key, JSON.stringify(out)); return out; }
+  } catch (e) { /* offline */ }
+  return pts;
 }
-function hotelsSheet() {
-  const nights = [...new Set(HOTELS.map(x => x.night))];
-  sheet(h("div", null, h("h2", null, "🏨 " + t("hotels")), h("p", { class: "muted" }, "Tap a night to zoom the map to its hotels. Use ☆ Shortlist so the family sees your picks."),
-    nights.map(n => {
-      const hs = HOTELS.filter(x => x.night === n), tp = place(hs[0].temple);
-      return h("button", { class: "btn block ghost", style: "margin-bottom:8px;justify-content:flex-start", onclick: () => { closeSheet(); S.map && S.map.setView([tp.lat, tp.lng], 15); } },
-        `${new Date(n).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} · ${tp.emoji} ${L(tp.name)} · ${hs.length} options`);
-    })));
+const ROUTE_COL = { go: "#E8650A", back: "#5B3FD1" };
+const RETURN_FROM = LEGS.findIndex(l => l.from === "khatu"); // after the farthest temple the car heads home
+function legSheet(lg, i) {
+  const a = place(lg.from), b = place(lg.to), f = fuelFor(lg.km), back = i >= RETURN_FROM;
+  const cs = CAUTIONS.filter(c => c.line.some(p => Math.min(...[a, b].map(x => km(p, [x.lat, x.lng]))) < lg.km));
+  sheet(h("div", null,
+    h("div", { class: "eyebrow", style: `color:${back ? ROUTE_COL.back : ROUTE_COL.go}` }, back ? "↩ Return route" : "➜ Going route"),
+    h("div", { class: "title-xl", style: "font-size:24px" }, `${L(a.name).split(",")[0]} → ${L(b.name)}`),
+    h("div", { class: "card", style: "margin-top:10px" }, kvTable([["📏 Distance", lg.km + " km"], ["⏱ Drive time", "~" + lg.hrs + " h"], ["🚗 Average speed", "~" + Math.round(lg.km / lg.hrs) + " km/h"], ["⛽ Petrol", `~${Math.round(f.litres)} L · ${rupee(f.cost)}`], lg.viaNames ? ["🛣️ Via", L(lg.viaNames)] : null])),
+    h("div", { class: "card" }, h("h2", null, "🚦 " + t("speedLimits")), kvTable(SPEED.map(x => [L(x), x.kmh + " km/h"]))),
+    cs.length ? h("div", null, h("h2", null, "⛰️ " + t("ghats")), cs.map(c => h("div", { class: "card" }, h("b", null, L(c.name)), h("div", { class: "row", style: "margin:6px 0" }, badge(`📏 ${c.km} km`, "grey"), badge(`🚦 ${c.speed} km/h`)), h("div", null, L(c.t))))) : null,
+    h("div", { class: "row" }, ext(`https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lng}&destination=${b.lat},${b.lng}&travelmode=driving`, "🧭 Open in Google Maps", "btn"))));
 }
-
 async function drawRoute(layer) {
   for (let i = 0; i < LEGS.length; i++) {
-    const lg = LEGS[i];
-    const a = place(lg.from), b = place(lg.to);
+    const lg = LEGS[i], a = place(lg.from), b = place(lg.to);
     const pts = [[a.lat, a.lng], ...lg.via, [b.lat, b.lng]];
-    const key = "route-v2-" + i;
+    const key = "route-v5-" + lg.from + "-" + lg.to;
     let coords = JSON.parse(localStorage.getItem(key) || "null");
     if (!coords) {
       try {
         const q = pts.map(p => `${p[1]},${p[0]}`).join(";");
-        const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${q}?overview=simplified&geometries=geojson`);
+        const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${q}?overview=full&geometries=geojson`);
         const j = await r.json();
-        if (j.routes && j.routes[0]) {
-          coords = j.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
-          localStorage.setItem(key, JSON.stringify(coords));
-        }
+        if (j.routes && j.routes[0]) { coords = j.routes[0].geometry.coordinates.map(c => [c[1], c[0]]); localStorage.setItem(key, JSON.stringify(coords)); }
       } catch (e) { /* offline: straight lines */ }
     }
-    if (!layer._map) return;
-    window.L.polyline(coords || pts, { color: "#E2650B", weight: 5, opacity: .9, dashArray: coords ? null : "8 8" })
-      .bindPopup(`${L(a.name)} → ${L(b.name)}: ~${lg.km} km, ~${lg.hrs} h`).addTo(layer);
-  }
+    if (!layer._map && !S.map) return;
+    const back = i >= RETURN_FROM, col = back ? ROUTE_COL.back : ROUTE_COL.go;
+    const line = coords || pts;
+    window.L.polyline(line, { pane: "routes", color: "#fff", weight: 10, opacity: .95 }).addTo(layer);
+    const pl = window.L.polyline(line, { pane: "routes", color: col, weight: 6, opacity: 1, dashArray: coords ? null : "8 8" }).addTo(layer);
+    const date = i === 0 ? "2027-01-14" : dayOfPlace(lg.to) || "2027-01-18";
+    const lab = `${back ? "↩" : "➜"} ${fmtDay(date, { day: "numeric", month: "short" })} · ${lg.km} km · ~${lg.hrs} h · ~${Math.round(lg.km / lg.hrs)} km/h`;
+    const mid = line[Math.floor(line.length / 2)];
+    const tip = window.L.tooltip({ permanent: true, direction: "center", className: "leg-tip " + (back ? "back" : "go"), interactive: true }).setLatLng(mid).setContent(esc(lab));
+    tip.on && tip.on("click", () => legSheet(lg, i));
+    layer.addLayer(tip);
+    pl.on("click", () => legSheet(lg, i));  }
 }
-
 let meMarker = null;
 function locateMe() {
   if (!navigator.geolocation) return toast(t("locFail"));
@@ -444,274 +613,356 @@ function locateMe() {
     const ll = [pos.coords.latitude, pos.coords.longitude];
     if (!S.map) return;
     if (meMarker) meMarker.remove();
-    meMarker = window.L.marker(ll, { icon: window.L.divIcon({ className: "", html: '<div class="me-dot"></div>', iconSize: [18, 18] }) }).addTo(S.map);
-    S.map.setView(ll, 13);
+    meMarker = window.L.marker(ll, { icon: pinIcon("", "me"), zIndexOffset: 2000 }).addTo(S.map);
+    setSheet("small"); S.map.setView(ll, 13);
   }, () => toast(t("locFail")), { enableHighAccuracy: true, timeout: 10000 });
 }
 function nearSheet() {
   const c = S.map ? S.map.getCenter() : null;
-  const chip = (icon, label, q) => h("a", { class: "chip", href: gnear(q, c && c.lat.toFixed(4), c && c.lng.toFixed(4)), target: "_blank", rel: "noopener" }, h("span", null, icon), label);
-  sheet(h("div", null, h("h2", null, "🔎 " + t("findNear")), h("p", { class: "muted" }, "Searches around the centre of the map."),
-    h("div", { class: "chips" }, chip("⛽", t("petrol"), "petrol pump"), chip("🍛", t("veg"), "pure veg family restaurant"), chip("🅿️", t("parking"), "parking"),
-      chip("🏥", t("hospital"), "hospital"), chip("👮", t("police"), "police station"), chip("🔧", t("mechanic"), "car mechanic"))));
+  const lat = c && c.lat.toFixed(4), lng = c && c.lng.toFixed(4);
+  sheet(h("div", null, h("h2", null, "🔎 " + t("findNear")), h("p", { class: "muted" }, "Searches Google Maps around the centre of the map."), nearGrid(lat, lng)));
 }
-function legendSheet() {
-  sheet(h("div", null, h("h2", null, "⛰️ Ghats, hills & cautions"),
-    CAUTIONS.map(c => h("div", { class: "card" }, h("b", null, L(c.name)), h("div", { class: "muted" }, `${c.km} km · ${c.speed} km/h`), h("div", null, L(c.t)))),
-    h("h2", null, "🚦 Speed limits (car)"),
-    h("table", { class: "simple" }, SPEED.map(s => h("tr", null, h("td", null, L(s)), h("td", null, s.kmh + " km/h")))),
-    h("p", { class: "muted" }, "Tip: use the map layer button (top left) to switch to 'Hills / terrain' to see the Aravalli range.")));
+function nearGrid(lat, lng) {
+  const qa = (icon, label, q) => h("a", { class: "qa", href: gnear(q, lat, lng), target: "_blank", rel: "noopener" }, h("span", null, icon), label);
+  return h("div", { class: "grid3" }, qa("⛽", t("petrol"), "petrol pump"), qa("🍛", t("veg"), "pure veg family restaurant"), qa("🅿️", t("parking"), "parking"),
+    qa("🚻", t("toilet"), "clean public toilet"), qa("🏧", t("atm"), "ATM"), qa("🔧", t("mechanic"), "car mechanic"),
+    qa("🏥", t("hospital"), "hospital"), qa("👮", t("police"), "police station"), qa("☕", "Tea / cafe", "cafe"));
 }
 
-// ----- Temples -----
-function viewTemples() {
-  const wrap = h("div");
-  wrap.append(h("div", { class: "seg" }, TEMPLES.map(tp => h("button", { class: tp.id === S.templeId ? "on" : "", onclick: () => { S.templeId = tp.id; render(); } }, tp.emoji + " " + L(tp.name)))));
-  const tp = TEMPLES.find(x => x.id === S.templeId);
-  const list = (arr) => h("ul", { class: "clean" }, arr.map(x => h("li", null, L(x))));
+// ----- detail sheets -----
+const kvTable = rows => h("table", { class: "kv" }, rows.filter(Boolean).map(([k, v]) => h("tr", null, h("td", null, k), h("td", null, v))));
+const list = arr => h("ul", { class: "clean" }, arr.map(x => h("li", null, L(x))));
+function heroPhoto(title, eyebrow, name, sub) {
+  return photoInto(h("div", { class: "photo", style: "min-height:200px" }, h("div", { class: "eyebrow" }, eyebrow), h("div", { class: "title-xl" }, name), sub ? h("div", null, sub) : null), title, true);
+}
+function templeSheet(tp) {
   const hotels = HOTELS.filter(x => x.temple === tp.id);
-  wrap.append(h("div", { class: "card" },
-    h("div", { class: "temple-hero" }, h("div", { class: "em" }, tp.emoji), h("div", null, h("h2", { style: "margin:0" }, L(tp.name)), h("div", { class: "muted" }, L(tp.place)))),
-    h("div", { class: "row", style: "margin-top:10px" },
-      h("a", { class: "btn", href: gdir(tp.lat, tp.lng), target: "_blank", rel: "noopener" }, "🧭 " + t("navigate")),
-      h("a", { class: "btn ghost", href: gnear("parking", tp.lat, tp.lng), target: "_blank", rel: "noopener" }, "🅿️ " + t("parking")),
-      tp.contact ? h("a", { class: "btn ghost", href: "tel:" + tp.contact }, "📞 Temple office") : null)));
-  wrap.append(h("div", { class: "card" }, h("h2", null, "🕉️ " + t("timings")),
-    h("div", null, h("b", null, t("openHours") + ": "), L(tp.open), " ", verifyBadge(tp.openVerify)),
-    h("table", { class: "simple", style: "margin-top:8px" }, tp.aarti.map(a => h("tr", null, h("td", null, a[0]), h("td", null, a[1]))))));
-  wrap.append(h("div", { class: "card" }, h("h2", null, "🎟️ " + t("vip")), h("p", null, L(tp.vip)),
-    tp.online ? h("p", null, h("b", null, t("online") + ": "), L(tp.online)) : null,
-    h("h3", null, "⏰ " + t("bestTime")), h("p", null, L(tp.best)),
-    h("h3", null, "⏳ " + t("wait")), h("p", null, L(tp.wait), " ", verifyBadge(tp.waitVerify))));
-  if (tp.close) wrap.append(h("div", { class: "card" }, h("h2", null, "🙏 Closer darshan (unofficial)"), h("p", null, L(tp.close)), h("span", { class: "badge" }, "Unofficial · " + t("verify"))));
-  if (tp.offer) wrap.append(h("div", { class: "card" }, h("h2", null, "🥥 Offerings / ભેટ"), h("p", null, L(tp.offer)), h("span", { class: "badge" }, "Prices: " + t("estimate"))));
-  wrap.append(h("div", { class: "card" }, h("h2", null, "🚨 " + t("scams")), list(tp.scams),
-    h("p", { class: "muted" }, "Pay only at counters that give a printed receipt. Never pay online in advance for 'VIP' entry.")));
-  wrap.append(h("div", { class: "card" }, h("h2", null, "💡 " + t("tips")), list(tp.tips)));
-  if (hotels.length) wrap.append(h("div", { class: "card" }, h("h2", null, "🏨 " + t("hotels")), hotels.map(ho => h("div", { class: "leg" }, hotelCard(ho)))));
-  wrap.append(h("div", { class: "card" }, h("h3", null, t("sources")),
-    h("ul", { class: "clean" }, tp.src.map(u => safeUrl(u) ? h("li", null, h("a", { href: u, target: "_blank", rel: "noopener" }, new URL(u).hostname)) : null))));
-  return wrap;
+  const date = dayOfPlace(tp.id);
+  const photos = PHOTO.filter(x => x.day === date);
+  sheet(h("div", null,
+    heroPhoto(tp.wiki, tp.emoji + " " + (date ? fmtDay(date, { weekday: "long", day: "numeric", month: "short" }) : ""), L(tp.name), L(tp.place)),
+    h("div", { class: "row", style: "margin-bottom:14px" },
+      ext(gdir(tp.lat, tp.lng), "🧭 " + t("navigate"), "btn"),
+      ext(gnear("parking", tp.lat, tp.lng), "🅿️ " + t("parking"), "btn line"),
+      tp.contact ? h("a", { class: "btn line", href: "tel:" + tel(tp.contact) }, "📞 Temple office") : null,
+      hotels.length ? h("button", { class: "btn gold", onclick: () => hotelsSheet(hotels[0].night) }, "🏨 " + hotels.length) : null),
+    h("div", { class: "card" }, h("h2", null, "🕉️ " + t("timings")),
+      h("div", null, h("b", null, t("openHours") + ": "), L(tp.open), " ", verifyBadge(tp.openVerify)),
+      kvTable(tp.aarti.map(a => [a[0], a[1]]))),
+    h("div", { class: "card" }, h("h2", null, "🎟️ " + t("vip")), h("p", null, L(tp.vip)),
+      tp.online ? h("p", null, h("b", null, t("online") + ": "), L(tp.online)) : null,
+      h("h3", null, "⏰ " + t("bestTime")), h("p", null, L(tp.best)),
+      h("h3", null, "⏳ " + t("wait")), h("p", null, L(tp.wait), " ", verifyBadge(tp.waitVerify))),
+    tp.close ? h("div", { class: "card" }, h("h2", null, "🙏 " + t("closeDarshan")), h("p", null, L(tp.close)), badge("Unofficial · " + t("verify"))) : null,
+    h("div", { class: "card", style: "box-shadow:inset 0 0 0 2px #F3C2C2" }, h("h2", null, "🚨 " + t("scams")), list(tp.scams),
+      h("p", { class: "muted" }, L(SCAMS.rules[1]))),
+    tp.offer ? h("div", { class: "card" }, h("h2", null, "🥥 " + t("offerings")), h("p", null, L(tp.offer)), badge("Prices: " + t("estimate"))) : null,
+    h("div", { class: "card" }, h("h2", null, "💡 " + t("tips")), list(tp.tips)),
+    hotels.length ? h("div", null, h("h2", null, "🏨 " + t("hotels")), hotels.map(hotelTile)) : null,
+    photos.length ? h("div", { class: "card" }, h("h2", null, "📸 " + t("nearby")), photos.map(ph => photoTile(ph))) : null,
+    h("div", { class: "card" }, h("h3", { style: "margin-top:0" }, t("sources")),
+      h("ul", { class: "clean" }, tp.src.map(u => safeUrl(u) ? h("li", null, h("a", { href: u, target: "_blank", rel: "noopener" }, new URL(u).hostname)) : null)))));
+}
+function isPicked(id) { return S.data.picks.some(p => p.id === id && p.on); }
+function hotelTile(ho) {
+  const tp = place(ho.temple);
+  const on = isPicked(ho.id);
+  const pick = S.data.picks.find(p => p.id === ho.id);
+  return h("div", { class: "card", style: on ? "box-shadow:inset 0 0 0 2px var(--gold)" : "" },
+    h("div", { class: "row" }, h("b", { style: "font-size:17px" }, `${ho.n}. ${ho.name}`), h("span", { class: "spacer" }), on ? badge("★ " + t("shortlisted") + (pick && pick.by ? " · " + pick.by : ""), "green") : null),
+    h("div", { class: "muted" }, `${t("nightStay")} ${fmtDay(ho.night, { day: "numeric", month: "short" })} · ${L(tp.name)}`),
+    kvTable([["📏 Distance", ho.dist], ["💰 Price", ho.price], ["🅿️ Parking", ho.parking], ["👨‍👩‍👧‍👦 Family room", ho.family], ["⭐ Rating", ho.rating]]),
+    h("div", { class: "row", style: "margin-top:8px" },
+      ho.phone ? h("a", { class: "btn sm", href: "tel:" + tel(ho.phone.split(" ")[0]) }, "📞 " + ho.phone) : badge("Phone: not published"),
+      ext(gname(ho.name, L(tp.place)), "🗺️ Google Maps"),
+      ext(ho.src, "🔗 " + t("listing")),
+      h("button", { class: "btn sm gold", onclick: async e => {
+        e.stopPropagation();
+        await S.store.set("picks", ho.id, { on: !on, by: S.me || "", at: Date.now() });
+        toast(on ? "Removed" : "★ " + t("shortlisted"));
+        if (!$("#sheet").classList.contains("hidden")) hotelsSheet(ho.night);
+      } }, on ? "★ " + t("shortlisted") : "☆ " + t("shortlist"))));
+}
+function hotelsSheet(night) {
+  const hs = HOTELS.filter(x => x.night === night);
+  const tp = place(hs[0].temple);
+  sheet(h("div", null,
+    h("div", { class: "eyebrow" }, `🏨 ${hs.length} ${t("optionsFor")} ${fmtDay(night, { weekday: "short", day: "numeric", month: "short" })}`),
+    h("div", { class: "title-xl", style: "font-size:26px" }, L(tp.name)),
+    h("div", { class: "seg", style: "margin-top:8px" }, NIGHTS.map(n => h("button", { class: n === night ? "on" : "", onclick: () => hotelsSheet(n) }, fmtDay(n, { day: "numeric", month: "short" })))),
+    hs.map(hotelTile),
+    h("p", { class: "muted" }, "Prices are listing prices seen on 19 Dec 2026. Call to confirm the family room, heater, hot water, lift and breakfast before booking. " + t("tapPin"))));
+}
+function photoTile(ph, onclick) {
+  return h("div", { class: "tile", onclick: onclick || (() => photoSheet(ph)) },
+    photoInto(h("div", { class: "tp" }, String(ph.n)), ph.wiki),
+    h("div", null, h("b", null, `${ph.n}. ${L(ph.name)}`),
+      h("div", { class: "muted" }, `${fmtDay(ph.day, { day: "numeric", month: "short" })} · +${ph.adds} · ${L(ph.light)}`),
+      h("div", { class: "muted", style: "margin-top:2px" }, L(ph.note).slice(0, 90) + (L(ph.note).length > 90 ? "…" : ""))));
+}
+function photoSheet(ph) {
+  sheet(h("div", null,
+    heroPhoto(ph.wiki, `📸 ${ph.n} · ${fmtDay(ph.day, { weekday: "short", day: "numeric", month: "short" })}`, L(ph.name), null),
+    h("div", { class: "card" }, kvTable([["⏱ " + t("adds"), "+" + ph.adds], ["🌅 " + t("light"), L(ph.light)]]), h("p", null, L(ph.note)), approxBadge(ph.approx)),
+    h("div", { class: "row" }, ext(gdir(ph.lat, ph.lng), "🧭 " + t("navigate"), "btn"), ext(gmap(ph.lat, ph.lng), "🗺️ Google Maps", "btn line"),
+      S.tab !== "trip" ? h("button", { class: "btn line", onclick: () => { closeSheet(); go("trip", { focus: { lat: ph.lat, lng: ph.lng, z: 13 } }); } }, "📍 Map") : null)));
+}
+function extraSheet(x) {
+  sheet(h("div", null,
+    heroPhoto(x.wiki, "🛕 " + t("extraTemples"), L(x.name), null),
+    h("div", { class: "card" }, kvTable([["⏱ " + t("adds"), "+" + x.adds]]), approxBadge(x.approx)),
+    h("div", { class: "row" }, ext(gdir(x.lat, x.lng), "🧭 " + t("navigate"), "btn"), ext(gmap(x.lat, x.lng), "🗺️ Google Maps", "btn line"))));
+}
+function stopSheet(s) {
+  sheet(h("div", null,
+    h("div", { class: "eyebrow" }, (typeIcon[s.type] || "📍") + " " + (s.type === "fuel" ? t("fuel") : s.type === "parking" ? t("parkingChip") : t("food"))),
+    h("div", { class: "title-xl", style: "font-size:24px" }, L(s.name)),
+    h("div", { class: "card", style: "margin-top:10px" }, h("p", { style: "margin-top:0" }, L(s.note)), h("div", { class: "row" }, verifyBadge(s.verify), approxBadge(s.approx))),
+    h("div", { class: "row" }, ext(gdir(s.lat, s.lng), "🧭 " + t("navigate"), "btn"), ext(gmap(s.lat, s.lng), "🗺️ Google Maps", "btn line"),
+      ext(gnear(s.type === "fuel" ? "petrol pump" : s.type === "parking" ? "parking" : "pure veg family restaurant", s.lat, s.lng), "🔎 More nearby", "btn line"))));
+}
+function cautionSheet(c) {
+  sheet(h("div", null,
+    h("div", { class: "eyebrow" }, c.kind === "hill" ? "⛰️ Ghat / hills" : c.kind === "fog" ? "🌫️ Fog" : "⚠️ Caution"),
+    h("div", { class: "title-xl", style: "font-size:24px" }, L(c.name)),
+    h("div", { class: "card", style: "margin-top:10px" }, kvTable([["📏 Length", c.km + " km"], ["🚦 Safe speed", c.speed + " km/h"]]), h("p", null, L(c.t))),
+    h("h3", null, t("speedLimits")), h("div", { class: "card" }, kvTable(SPEED.map(s => [L(s), s.kmh + " km/h"])))));
 }
 
-// ----- Family -----
-function viewFamily() {
-  const wrap = h("div");
-  wrap.append(h("div", { class: "seg" },
-    [["journal", "📔 " + t("journal")], ["expenses", "💸 " + t("expenses")], ["packing", "🎒 " + t("packing")]]
-      .map(([k, label]) => h("button", { class: S.familyTab === k ? "on" : "", onclick: () => { S.familyTab = k; render(); } }, label))));
-  if (!S.me) {
-    wrap.append(h("div", { class: "card" }, h("p", null, "Set your name first so the family knows who posted."),
-      h("button", { class: "btn", onclick: settingsSheet }, t("settings"))));
-  }
-  if (S.store.kind !== "cloud") wrap.append(h("div", { class: "card" }, h("div", { class: "muted" }, "○ " + t("syncOff") + ". "), h("button", { class: "btn small ghost", onclick: settingsSheet }, t("syncTitle"))));
-  wrap.append(h("div", { id: "familyBody" }));
-  setTimeout(renderFamilyBody, 0);
-  return wrap;
-}
-function renderFamilyBody() {
-  const el = $("#familyBody"); if (!el) return;
-  const fn = { journal: journalView, expenses: expensesView, packing: packingView }[S.familyTab];
-  const active = document.activeElement;
-  if (active && el.contains(active) && (active.tagName === "TEXTAREA" || active.tagName === "INPUT")) {
-    // don't rebuild while typing; refresh only the list part
-    const list = el.querySelector("[data-list]");
-    if (list) list.replaceWith(fn(true));
-    return;
-  }
-  el.replaceChildren(fn(false));
-}
-
-// Journal
-let pendingPhotos = [];
-async function compress(file, max = 1100, q = 0.7) {
-  const url = URL.createObjectURL(file);
-  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
-  const s = Math.min(1, max / Math.max(img.width, img.height));
-  const c = document.createElement("canvas"); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
-  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-  URL.revokeObjectURL(url);
-  return c.toDataURL("image/jpeg", q);
-}
-function nearestPlaceName(lat, lng) {
-  const all = [...TEMPLES, ...STOPS.map(s => ({ ...s, name: s.name }))];
+// ----- check-ins (replaces photo upload) -----
+function nearestName(lat, lng) {
+  const all = [{ name: TRIP.home.name, lat: TRIP.home.lat, lng: TRIP.home.lng }, ...TEMPLES, ...PHOTO, ...EXTRA_TEMPLES, ...STOPS];
   let best = null, bd = 1e9;
-  for (const p of all) { const d = Math.hypot(p.lat - lat, p.lng - lng); if (d < bd) { bd = d; best = p; } }
-  return bd < 0.15 ? L(best.name) : "";
+  all.forEach(p => { const d = km([lat, lng], [p.lat, p.lng]); if (d < bd) { bd = d; best = p; } });
+  return best ? (bd < 3 ? L(best.name) : `${Math.round(bd)} km from ${L(best.name)}`) : "";
 }
-function journalView(listOnly) {
-  const list = h("div", { "data-list": "1" });
-  const rows = [...S.data.journal].sort((a, b) => (b.at || 0) - (a.at || 0));
-  if (!rows.length) list.append(h("p", { class: "muted" }, t("noEntries")));
-  rows.forEach(r => {
-    const photos = Array.isArray(r.photos) ? r.photos.filter(p => typeof p === "string" && p.startsWith("data:image/")) : [];
-    list.append(h("div", { class: "card entry" },
-      h("div", { class: "meta" }, `${r.author || "?"} · ${new Date(r.at).toLocaleString(S.lang === "gu" ? "gu-IN" : "en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${r.place ? " · 📍 " + r.place : ""}`),
-      r.text ? h("div", { class: "text" }, r.text) : null,
-      photos.length ? h("div", { class: "photos" }, photos.map(p => h("img", { src: p, alt: "", loading: "lazy", onclick: () => lightbox(p) }))) : null,
-      r.device === S.device ? h("div", { class: "row", style: "margin-top:8px" }, h("span", { class: "spacer" }),
-        h("button", { class: "btn small ghost", onclick: () => { if (confirm(t("deleteQ"))) S.store.remove("journal", r.id); } }, t("delete"))) : null));
-  });
-  if (listOnly) return list;
-
-  const ta = h("textarea", { placeholder: t("write") });
-  const thumbs = h("div", { class: "thumbs" });
-  const showThumbs = () => thumbs.replaceChildren(...pendingPhotos.map(p => h("img", { src: p, alt: "" })));
-  const file = h("input", { type: "file", accept: "image/*", multiple: true, class: "hidden", onchange: async e => {
-    const files = [...e.target.files].slice(0, 4 - pendingPhotos.length);
-    for (const f of files) { try { pendingPhotos.push(await compress(f)); } catch (err) { toast("Photo failed"); } }
-    showThumbs(); e.target.value = "";
-  } });
-  const postBtn = h("button", { class: "btn", onclick: async () => {
-    if (!ta.value.trim() && !pendingPhotos.length) return;
-    postBtn.disabled = true; postBtn.textContent = t("posting");
-    let where = "";
-    try {
-      const pos = await new Promise((res, rej) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(res, rej, { timeout: 5000, maximumAge: 600000 }) : rej());
-      where = nearestPlaceName(pos.coords.latitude, pos.coords.longitude);
-    } catch (e) { /* no location */ }
-    const doc = { text: ta.value.trim(), photos: pendingPhotos, author: S.me || "?", device: S.device, at: Date.now(), place: where };
-    try {
-      await S.store.set("journal", newId(), doc);
-      ta.value = ""; pendingPhotos = []; showThumbs();
-    } catch (e) { toast("Not saved: " + (e.message || e)); }
-    postBtn.disabled = false; postBtn.textContent = t("post");
-  } }, t("post"));
-  showThumbs();
-  return h("div", null,
-    h("div", { class: "card" }, ta, thumbs,
-      h("div", { class: "row", style: "margin-top:8px" },
-        h("button", { class: "btn ghost", onclick: () => file.click() }, "📷 " + t("addPhotos")), file,
-        h("span", { class: "spacer" }), postBtn),
-      h("div", { class: "muted", style: "margin-top:6px" }, "Up to 4 photos per post. Photos are resized to save data.")),
-    list);
+function checkInSheet() {
+  const note = h("input", { type: "text", placeholder: t("note") });
+  const btn = h("button", { class: "btn block", onclick: () => {
+    if (!navigator.geolocation) return toast(t("locFail"));
+    btn.disabled = true; btn.textContent = t("locating");
+    navigator.geolocation.getCurrentPosition(async pos => {
+      const lat = +pos.coords.latitude.toFixed(5), lng = +pos.coords.longitude.toFixed(5);
+      await S.store.set("checkins", newId(), { lat, lng, near: nearestName(lat, lng), note: note.value.trim(), by: S.me || "", at: Date.now() });
+      toast("✅ " + t("checkIn")); closeSheet();
+      if (S.map) { setSheet("small"); S.map.setView([lat, lng], 12); }
+      else render(true);
+    }, () => { btn.disabled = false; btn.textContent = "✅ " + t("checkIn"); toast(t("locFail")); }, { enableHighAccuracy: true, timeout: 12000 });
+  } }, "✅ " + t("checkIn"));
+  sheet(h("div", null, h("h2", null, "✅ " + t("checkIn")), h("p", { class: "muted" }, t("checkinHint")), note, h("div", { style: "height:10px" }), btn,
+    h("h3", null, t("checkins")), checkinList()));
 }
-function lightbox(src) {
-  const lb = h("div", { class: "lightbox", onclick: () => lb.remove() }, h("img", { src, alt: "" }));
-  document.body.append(lb);
+function checkinList() {
+  const rows = [...S.data.checkins].sort((a, b) => b.at - a.at);
+  if (!rows.length) return h("p", { class: "muted" }, t("noCheckins"));
+  return h("div", null, rows.map(r => h("div", { class: "exp" }, h("div", { class: "ico" }, "✅"),
+    h("div", { class: "mid" }, h("div", null, r.near || `${r.lat}, ${r.lng}`), h("div", { class: "muted" }, `${r.by || ""} · ${new Date(r.at).toLocaleString(loc(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${r.note ? " · " + r.note : ""}`)),
+    ext(gmap(r.lat, r.lng), "📍"), delBtn(() => S.store.remove("checkins", r.id)))));
 }
 
-// Expenses
-const CATS = [["fuel", "⛽", "catFuel"], ["toll", "🛣️", "catToll"], ["food", "🍛", "catFood"], ["hotel", "🏨", "catHotel"], ["prasad", "🪔", "catPrasad"], ["parking", "🅿️", "catParking"], ["shopping", "🛍️", "catShopping"], ["other", "🧾", "catOther"]];
-function expensesView(listOnly) {
-  const rows = [...S.data.expenses].sort((a, b) => (b.at || 0) - (a.at || 0));
-  const total = rows.reduce((a, r) => a + (+r.amt || 0), 0);
-  const byPayer = {};
-  rows.forEach(r => { byPayer[r.by || "?"] = (byPayer[r.by || "?"] || 0) + (+r.amt || 0); });
-  const max = Math.max(1, ...Object.values(byPayer));
-
-  // settlement for split items
-  const bal = {};
-  rows.filter(r => Array.isArray(r.split) && r.split.length).forEach(r => {
-    const share = (+r.amt || 0) / r.split.length;
-    bal[r.by] = (bal[r.by] || 0) + (+r.amt || 0);
-    r.split.forEach(n => { bal[n] = (bal[n] || 0) - share; });
-  });
-  const debt = Object.entries(bal).filter(([, v]) => v < -1).map(([n, v]) => [n, -v]);
-  const cred = Object.entries(bal).filter(([, v]) => v > 1);
-  const moves = [];
-  let i = 0, j = 0;
-  while (i < debt.length && j < cred.length) {
-    const x = Math.min(debt[i][1], cred[j][1]);
-    moves.push(`${debt[i][0]} → ${cred[j][0]}: ${rupee(x)}`);
-    debt[i][1] -= x; cred[j][1] -= x;
-    if (debt[i][1] < 1) i++; if (cred[j][1] < 1) j++;
+// ================= TODAY =================
+function viewToday() {
+  const now = new Date();
+  const start = new Date(TRIP.start), end = new Date(TRIP.end);
+  const wrap = h("div");
+  const day = currentDay(now);
+  if (!day && now > end) {
+    wrap.append(h("div", { class: "photo" }, h("div", { class: "title-xl" }, t("tripOver"))));
   }
+  const np = day ? nextPlace(day, now) : null;
+  const before = now < start;
+  const tp = np && np.p.id !== "home" ? np.p : TEMPLES[0];
+  const wx = h("span", null, "");
+  if (np) loadWeather(np.p.lat, np.p.lng, wx);
+  let eyebrow, big;
+  if (before) {
+    const ms = start - now, d = Math.floor(ms / 864e5), hr = Math.floor((ms % 864e5) / 36e5);
+    eyebrow = t("startsIn"); big = d > 0 ? `${d} ${t("daysToGo")}` : `${hr} ${t("hoursToGo")}`;
+  } else if (day) {
+    eyebrow = `${t("day")} ${DAYS.indexOf(day)} · ${fmtDay(day.date, { weekday: "long", day: "numeric", month: "short" })}`; big = L(day.title);
+  }
+  if (day) wrap.append(photoInto(h("div", { class: "photo", onclick: () => tp && templeSheet(tp) },
+    h("div", { class: "eyebrow" }, eyebrow),
+    h("div", { class: "title-xl" }, big),
+    np ? h("div", { class: "row" }, h("span", null, `${t("next")}: ${np.p.emoji} ${L(np.p.name)} · ${np.it.t}`), h("span", { class: "spacer" }), wx) : null), tp.wiki, true));
+  if (np) wrap.append(h("div", { class: "row", style: "margin:-4px 0 14px" },
+    ext(gdir(np.p.lat, np.p.lng), "🧭 " + t("navigate") + " → " + L(np.p.name).split(",")[0], "btn"),
+    h("button", { class: "btn line", onclick: checkInSheet }, "✅ " + t("checkIn"))));
 
-  const list = h("div", { "data-list": "1" },
-    h("div", { class: "card" }, h("h2", null, `${t("total")}: ${rupee(total)}`),
-      h("h3", null, t("contributions")),
-      Object.keys(byPayer).length ? Object.entries(byPayer).sort((a, b) => b[1] - a[1]).map(([n, v]) => h("div", { style: "margin:6px 0" },
-        h("div", { class: "row" }, h("b", null, n), h("span", { class: "spacer" }), h("span", null, rupee(v))),
-        h("div", { class: "bar" }, h("i", { style: `width:${(v / max * 100).toFixed(0)}%` })))) : h("p", { class: "muted" }, t("noExpenses")),
-      h("h3", null, t("settle")),
-      moves.length ? h("ul", { class: "clean" }, moves.map(m => h("li", null, m))) : h("p", { class: "muted" }, t("nothingToSettle"))),
-    h("div", { class: "card" }, h("h2", null, t("allExpenses")),
-      rows.length ? rows.map(r => {
+  // money at a glance (same numbers as Money tab)
+  const m = money();
+  wrap.append(h("div", { class: "card", onclick: e => { if (e.target.closest("button")) return; go("money"); } },
+    h("div", { class: "row" }, h("div", null, h("div", { class: "eyebrow" }, t("totalSpent")), h("div", { class: "big-total" }, rupee(m.total))), h("span", { class: "spacer" }), h("span", { class: "muted" }, `${m.rows.length} ›`)),
+    Object.keys(m.byPayer).length ? payerBars(m) : null, syncNote()));
+  wrap.append(expenseForm(true));
+
+  wrap.append(h("div", { class: "card" }, h("h2", null, "🔎 " + t("findNear")), nearGrid()));
+  if (day) wrap.append(h("div", { class: "card" }, h("h2", null, "🗓️ " + L(day.title)), timeline(day, now),
+    h("button", { class: "btn sm line", style: "margin-top:8px", onclick: () => go("trip", { sheetMode: "days", sheetSize: "big" }) }, t("days") + " ›")));
+  return wrap;
+}
+async function loadWeather(lat, lng, el) {
+  const key = `wx-${lat}-${lng}`;
+  const c = JSON.parse(sessionStorage.getItem(key) || "null");
+  if (c && Date.now() - c.at < 30 * 60000) { el.textContent = c.txt; return; }
+  try {
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,weather_code&daily=temperature_2m_min,temperature_2m_max&timezone=Asia%2FKolkata&forecast_days=1`);
+    const j = await r.json();
+    const code = j.current.weather_code;
+    const ic = code >= 45 && code <= 48 ? "🌫️" : code >= 51 ? "🌧️" : code >= 2 ? "⛅" : "☀️";
+    const txt = `${ic} ${Math.round(j.current.temperature_2m)}° · ${Math.round(j.daily.temperature_2m_min[0])}°/${Math.round(j.daily.temperature_2m_max[0])}°`;
+    el.textContent = txt; sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), txt }));
+  } catch (e) { /* offline */ }
+}
+
+// ================= PLACES =================
+function viewPlaces() {
+  const tabs = [["temples", "🛕 " + t("temples")], ["photo", "📸 " + t("photoSpots")], ["hotels", "🏨 " + t("hotelsOpts")], ["food", "🍽️ " + t("foodFuel")], ["extra", "🛕 " + t("extraTemples")], ["scams", "🚨 " + t("scamGuide")]];
+  const body = {
+    temples: () => TEMPLES.map(tp => {
+      const date = dayOfPlace(tp.id);
+      return h("div", { class: "tile", onclick: () => templeSheet(tp) }, photoInto(h("div", { class: "tp" }, tp.emoji), tp.wiki),
+        h("div", null, h("b", null, L(tp.name)), h("div", { class: "muted" }, (date ? fmtDay(date) + " · " : "") + L(tp.place)),
+          h("div", { class: "row", style: "margin-top:4px" }, badge(`🕉️ ${tp.aarti.length}`, "grey"), badge(`🚨 ${tp.scams.length}`, "red"), HOTELS.some(x => x.temple === tp.id) ? badge("🏨 " + HOTELS.filter(x => x.temple === tp.id).length, "grey") : null)));
+    }),
+    photo: () => [h("p", { class: "muted" }, "Numbers match the photo-spot list and the gold pins on the map."), ...PHOTO.map(ph => photoTile(ph))],
+    hotels: () => NIGHTS.map(n => {
+      const hs = HOTELS.filter(x => x.night === n), tp = place(hs[0].temple);
+      const pick = hs.find(x => isPicked(x.id));
+      return h("div", { class: "tile", onclick: () => hotelsSheet(n) }, photoInto(h("div", { class: "tp" }, "🏨"), tp.wiki),
+        h("div", null, h("div", { class: "eyebrow" }, `${t("nightStay")} · ${fmtDay(n)}`), h("b", null, L(tp.name)),
+          h("div", { class: "muted" }, hs.map(x => `${x.n}. ${x.name}`).join(" · ")),
+          pick ? badge("★ " + pick.name, "green") : badge(`${hs.length} ${t("hotelsOpts")} · pick one`)));
+    }),
+    food: () => ["food", "rest", "fuel", "parking"].flatMap(ty => STOPS.filter(s => s.type === ty).map(s => h("div", { class: "tile", onclick: () => stopSheet(s) },
+      h("div", { class: "tp", style: "font-size:34px" }, typeIcon[s.type] || "📍"),
+      h("div", null, h("b", null, L(s.name)), h("div", { class: "muted" }, L(s.note)), h("div", { class: "row", style: "margin-top:4px" }, verifyBadge(s.verify), approxBadge(s.approx)))))),
+    extra: () => [h("p", { class: "muted" }, "Optional. Time shown is what each adds to the day."), ...EXTRA_TEMPLES.map(x => h("div", { class: "tile", onclick: () => extraSheet(x) },
+      photoInto(h("div", { class: "tp" }, "🛕"), x.wiki), h("div", null, h("b", null, L(x.name)), h("div", { class: "muted" }, "+" + x.adds), approxBadge(x.approx))))],
+    scams: scamsView
+  }[S.placesTab];
+  return h("div", null,
+    h("div", { class: "title-xl" }, t("tabPlaces")),
+    h("div", { class: "seg" }, tabs.map(([k, lab]) => h("button", { class: S.placesTab === k ? "on" : "", onclick: () => { S.placesTab = k; render(); } }, lab))),
+    body());
+}
+function scamsView() {
+  return [
+    h("div", { class: "card", style: "box-shadow:inset 0 0 0 2px #F3C2C2" }, h("h2", null, "🚨 " + t("rules")), list(SCAMS.rules)),
+    h("div", { class: "card" }, h("h2", null, "🚩 " + t("redFlags")), list(SCAMS.flags)),
+    h("div", { class: "card" }, h("h2", null, "💰 " + t("knownPrices")), list(SCAMS.prices), badge(t("verify"))),
+    h("div", { class: "card" }, h("h2", null, "🛣️ " + t("roadScams")), list(SCAMS.road)),
+    h("h2", null, t("atEach")),
+    ...TEMPLES.map(tp => h("div", { class: "card" },
+      h("div", { class: "row" }, h("h2", { style: "margin:0" }, tp.emoji + " " + L(tp.name)), h("span", { class: "spacer" }), tp.contact ? h("a", { class: "btn sm line", href: "tel:" + tel(tp.contact) }, "📞 Office") : null),
+      list(tp.scams),
+      tp.close ? h("div", null, h("h3", null, "🙏 " + t("closeDarshan")), h("p", { style: "margin:0" }, L(tp.close))) : null)),
+    h("div", { class: "card" }, h("h2", null, "📸 Photo spots"), h("p", null, L(PHOTO.find(p => p.n === 3).note)))
+  ];
+}
+
+// ================= MONEY =================
+function viewMoney() {
+  const m = money();
+  const plannedLo = TRIP.budget.reduce((a, b) => a + b.lo, 0), plannedHi = TRIP.budget.reduce((a, b) => a + b.hi, 0);
+  const catMax = Math.max(1, ...Object.values(m.byCat));
+  return h("div", null,
+    h("div", { class: "title-xl" }, t("tabMoney")),
+    h("div", { class: "card" },
+      h("div", { class: "eyebrow" }, t("totalSpent")), h("div", { class: "big-total" }, rupee(m.total)),
+      h("div", { class: "muted", style: "margin-top:4px" }, `${Math.round(m.total / plannedHi * 100)}% ${t("spentOf")} ${rupee(plannedLo)}–${rupee(plannedHi)}`),
+      h("div", { class: "bar" }, h("i", { style: `width:${Math.min(100, m.total / plannedHi * 100).toFixed(0)}%` })),
+      syncNote()),
+    expenseForm(false),
+    h("div", { class: "card" }, h("h2", null, "👨‍👩‍👧‍👦 " + t("perPerson")), payerBars(m)),
+    Object.keys(m.byCat).length ? h("div", { class: "card" }, h("h2", null, t("byCategory")),
+      Object.entries(m.byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => { const c = CATS.find(x => x[0] === k) || CATS[7]; return h("div", { style: "margin:8px 0" },
+        h("div", { class: "row" }, h("span", null, c[1] + " " + t(c[2])), h("span", { class: "spacer" }), h("b", null, rupee(v))), h("div", { class: "bar" }, h("i", { style: `width:${(v / catMax * 100).toFixed(0)}%` }))); })) : null,
+    h("div", { class: "card" }, h("h2", null, "🤝 " + t("settle")),
+      m.moves.length ? m.moves.map(([a, b, x]) => h("div", { class: "row", style: "margin:6px 0" }, h("b", null, a), "→", h("b", null, b), h("span", { class: "spacer" }), h("b", null, rupee(x)))) : h("p", { class: "muted" }, t("nothingToSettle"))),
+    h("div", { class: "card" }, h("h2", null, t("allExpenses") + ` (${m.rows.length})`),
+      m.rows.length ? m.rows.map(r => {
         const cat = CATS.find(c => c[0] === r.cat) || CATS[7];
         return h("div", { class: "exp" }, h("div", { class: "ico" }, cat[1]),
           h("div", { class: "mid" }, h("div", null, r.what || t(cat[2])),
-            h("div", { class: "muted" }, `${t("paidBy")} ${r.by || "?"} · ${new Date(r.at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}${Array.isArray(r.split) && r.split.length ? " · split " + r.split.length : ""}`)),
-          h("div", { class: "amt" }, rupee(+r.amt || 0)),
-          h("button", { class: "btn small ghost", "aria-label": t("delete"), onclick: () => { if (confirm(t("deleteQ"))) S.store.remove("expenses", r.id); } }, "✕"));
-      }) : h("p", { class: "muted" }, t("noExpenses"))));
-  if (listOnly) return list;
-
-  const names = memberNames();
-  const amt = h("input", { type: "number", inputmode: "decimal", placeholder: "0" });
-  const what = h("input", { type: "text", placeholder: t("what") });
-  const cat = h("select", null, CATS.map(c => h("option", { value: c[0] }, c[1] + " " + t(c[2]))));
-  const by = h("input", { type: "text", list: "namesList", value: S.me || "", placeholder: t("paidBy") });
-  const dl = h("datalist", { id: "namesList" }, names.map(n => h("option", { value: n })));
-  const splitOn = h("input", { type: "checkbox" });
-  const pick = h("div", { class: "who-pick hidden" }, names.map(n => h("label", null, h("input", { type: "checkbox", value: n, checked: true }), n)));
-  splitOn.addEventListener("change", () => pick.classList.toggle("hidden", !splitOn.checked));
-  const addBtn = h("button", { class: "btn block", onclick: async () => {
-    const a = parseFloat(amt.value);
-    if (!(a > 0)) return toast(t("amount"));
-    const payer = by.value.trim() || S.me || "?";
-    const split = splitOn.checked ? [...pick.querySelectorAll("input:checked")].map(x => x.value) : null;
-    await S.store.set("expenses", newId(), { amt: a, what: what.value.trim(), cat: cat.value, by: payer, split, author: S.me || "", device: S.device, at: Date.now() });
-    if (!names.includes(payer)) await S.store.set("members", "n-" + payer.toLowerCase().replace(/\W+/g, "-"), { name: payer, at: Date.now() });
-    amt.value = ""; what.value = ""; splitOn.checked = false; pick.classList.add("hidden");
-    toast("✓ " + rupee(a));
-  } }, "＋ " + t("add"));
-  return h("div", null,
-    h("div", { class: "card" },
-      h("div", { class: "row" }, h("label", { class: "field", style: "flex:1" }, h("span", null, t("amount")), amt), h("label", { class: "field", style: "flex:1" }, h("span", null, t("category")), cat)),
-      h("label", { class: "field" }, h("span", null, t("what")), what),
-      h("label", { class: "field" }, h("span", null, t("paidBy")), by, dl),
-      h("label", { class: "check", style: "border:0" }, splitOn, h("span", { class: "lbl" }, t("split") + " (optional)")),
-      pick, addBtn),
-    list);
+            h("div", { class: "muted" }, `${t("paidBy")} ${r.by || "?"} · ${new Date(r.at).toLocaleString(loc(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${Array.isArray(r.split) && r.split.length ? " · split " + r.split.length : ""}`)),
+          h("div", { class: "amt" }, rupee(+r.amt || 0)), delBtn(() => S.store.remove("expenses", r.id)));
+      }) : h("p", { class: "muted" }, t("noExpenses"))),
+    h("div", { class: "card" }, h("h2", null, "💰 " + t("planned")),
+      kvTable([...TRIP.budget.map(b => [L(b), `${rupee(b.lo)} – ${rupee(b.hi)}`]), [h("b", null, t("total")), `${rupee(plannedLo)} – ${rupee(plannedHi)}`]])));
 }
 
-// Packing
-function packingView(listOnly) {
+// ================= MORE =================
+function viewMore() {
+  const item = (icon, label, sub, fn) => h("div", { class: "tile", style: "grid-template-columns:52px 1fr", onclick: fn },
+    h("div", { class: "tp", style: "width:52px;height:52px;font-size:24px" }, icon), h("div", null, h("b", null, label), sub ? h("div", { class: "muted" }, sub) : null));
+  return h("div", null,
+    h("div", { class: "title-xl" }, t("tabMore")),
+    item("🗓️", t("days"), "Hour by hour, all 6 days", () => go("trip", { sheetMode: "days", sheetSize: "big" })),
+    item("✅", t("checkins"), `${S.data.checkins.length} · ${t("checkinHint")}`, checkInSheet),
+    item("🛣️", t("roadGuide"), t("ghats") + " · " + t("speedLimits") + " · " + t("petrolPrices"), roadSheet),
+    item("🆘", t("sosTitle"), "112 · 108 · hospitals · police", sosSheet),
+    item("⚙︎", t("settings") + " · " + t("syncTitle"), S.store.kind === "cloud" ? t("syncOn") : t("syncOff"), settingsSheet),
+    item("🌐", t("language"), S.lang === "en" ? "English → ગુજરાતી" : "ગુજરાતી → English", toggleLang),
+    packingCard());
+}
+function packingCard() {
   const state = Object.fromEntries(S.data.packing.map(p => [p.id, p]));
   const items = PACKING.map((p, i) => ({ id: "d" + i, label: L(p) }))
     .concat(S.data.packing.filter(p => p.id.startsWith("c-") && p.label).map(p => ({ id: p.id, label: p.label, custom: true })));
   const done = items.filter(x => state[x.id] && state[x.id].done).length;
-  const list = h("div", { class: "card", "data-list": "1" },
-    h("h2", null, `🎒 ${done}/${items.length} ${t("packed")}`),
+  const inp = h("input", { type: "text", placeholder: t("addItem") });
+  return h("div", { class: "card" },
+    h("h2", null, `🎒 ${t("packing")} · ${done}/${items.length}`),
+    h("div", { class: "bar" }, h("i", { style: `width:${(done / items.length * 100).toFixed(0)}%` })),
     items.map(it => {
       const st = state[it.id] || {};
       const cb = h("input", { type: "checkbox", checked: !!st.done, onchange: () => S.store.set("packing", it.id, { ...(it.custom ? { label: it.label } : {}), done: cb.checked, by: S.me || "", at: Date.now() }) });
-      return h("label", { class: "check" + (st.done ? " done" : "") }, cb, h("span", { class: "lbl" }, it.label), st.done && st.by ? h("span", { class: "who" }, st.by) : null,
-        it.custom ? h("button", { class: "btn small ghost", onclick: e => { e.preventDefault(); S.store.remove("packing", it.id); } }, "✕") : null);
-    }));
-  if (listOnly) return list;
-  const inp = h("input", { type: "text", placeholder: t("addItem") });
-  return h("div", null, list, h("div", { class: "card row" }, h("div", { style: "flex:1" }, inp),
-    h("button", { class: "btn", onclick: () => { const v = inp.value.trim(); if (!v) return; S.store.set("packing", "c-" + newId(), { label: v, done: false, by: S.me || "", at: Date.now() }); inp.value = ""; } }, "＋")));
+      return h("label", { class: "check" + (st.done ? " done" : "") }, cb, h("span", { class: "lbl" }, it.label), st.done && st.by ? h("span", { class: "by" }, st.by) : null,
+        it.custom ? delBtn(() => S.store.remove("packing", it.id)) : null);
+    }),
+    h("div", { class: "row", style: "margin-top:10px" }, h("div", { style: "flex:1" }, inp),
+      h("button", { class: "btn", onclick: () => { const v = inp.value.trim(); if (!v) return; S.store.set("packing", "c-" + newId(), { label: v, done: false, by: S.me || "", at: Date.now() }); inp.value = ""; } }, "＋")));
+}
+function roadSheet() {
+  const kmI = h("input", { type: "number", inputmode: "decimal", value: String(TOTAL_KM) });
+  const kmpl = h("input", { type: "number", inputmode: "decimal", value: String(TRIP.car.kmplHighway) });
+  const price = h("input", { type: "number", inputmode: "decimal", value: "110" });
+  const out = h("div", { class: "big-total", style: "font-size:28px;margin-top:6px" });
+  const calc = () => { const l = (+kmI.value || 0) / (+kmpl.value || 1); out.textContent = `${l.toFixed(0)} L · ${rupee(l * (+price.value || 0))}`; };
+  [kmI, kmpl, price].forEach(x => x.addEventListener("input", calc)); calc();
+  sheet(h("div", null, h("div", { class: "title-xl" }, "🛣️ " + t("roadGuide")),
+    h("h2", null, "⛰️ " + t("ghats")),
+    CAUTIONS.map(c => h("div", { class: "card" }, h("b", null, L(c.name)), h("div", { class: "row", style: "margin:6px 0" }, badge(`📏 ${c.km} km`, "grey"), badge(`🚦 ${c.speed} km/h`)), h("div", null, L(c.t)))),
+    h("div", { class: "card" }, h("h2", null, "🚦 " + t("speedLimits")), kvTable(SPEED.map(s => [L(s), s.kmh + " km/h"])), h("p", { class: "muted" }, "MoRTH 2018 limits. Local signs can be lower.")),
+    h("div", { class: "card" }, h("h2", null, "⛽ " + t("petrolPrices")), kvTable(TRIP.petrol.map(p => [h("span", null, L(p.place), h("div", { class: "muted" }, p.date)), "₹" + p.price])),
+      h("p", { class: "muted" }, "Fill a full tank in Gujarat before Shamlaji, both ways (about ₹11/litre cheaper).")),
+    h("div", { class: "card" }, h("h2", null, "🧮 " + t("fuelCalc")),
+      h("div", { class: "row" }, h("label", { class: "field", style: "flex:1" }, h("span", null, "km"), kmI), h("label", { class: "field", style: "flex:1" }, h("span", null, "km/l"), kmpl), h("label", { class: "field", style: "flex:1" }, h("span", null, "₹/l"), price)), out),
+    h("div", { class: "card" }, h("h2", null, "🗺️ Route legs"), kvTable(LEGS.map(lg => [`${L(place(lg.from).name).split(",")[0]} → ${L(place(lg.to).name)}`, `${lg.km} km · ${lg.hrs} h`])))));
 }
 
 // ----- SOS -----
 function sosSheet() {
-  const contacts = S.data.contacts;
   const nm = h("input", { type: "text", placeholder: t("name") });
   const ph = h("input", { type: "tel", placeholder: t("phone") });
-  const near = (icon, label, q) => h("a", { class: "chip", href: gnear(q), target: "_blank", rel: "noopener" }, h("span", null, icon), label);
   sheet(h("div", null,
-    h("h2", { style: "color:#C62828" }, "🆘 " + t("sosTitle")),
-    h("h3", null, t("sosNumbers")),
+    h("div", { class: "title-xl", style: "color:var(--danger)" }, "🆘 " + t("sosTitle")),
+    h("button", { class: "btn block red", style: "margin:10px 0 14px", onclick: shareLocation }, "📍 " + t("shareLocation")),
     SOS.numbers.map(n => h("a", { class: "sos-num", href: "tel:" + n.n }, h("b", null, n.n), h("span", null, L(n)))),
-    h("h3", null, t("nearMe")),
-    h("div", { class: "chips" }, near("🏥", t("hospital"), "hospital"), near("👮", t("police"), "police station"), near("🔧", t("mechanic"), "car mechanic")),
-    h("button", { class: "btn block danger", style: "margin-top:10px", onclick: shareLocation }, "📍 " + t("shareLocation")),
-    h("h3", null, t("familyContacts")),
-    contacts.map(c => h("div", { class: "row", style: "margin-bottom:6px" },
-      h("a", { class: "sos-num", style: "flex:1;margin:0", href: "tel:" + String(c.phone || "").replace(/[^0-9+]/g, "") }, h("b", { style: "font-size:16px;min-width:0" }, "📞"), h("span", null, `${c.name} · ${c.phone}`)),
-      h("button", { class: "btn small ghost", onclick: () => { if (confirm(t("deleteQ"))) S.store.remove("contacts", c.id); } }, "✕"))),
+    h("h2", null, t("nearMe")), nearGrid(),
+    h("h2", null, t("familyContacts")),
+    S.data.contacts.map(c => h("div", { class: "row", style: "margin-bottom:6px" },
+      h("a", { class: "sos-num", style: "flex:1;margin:0", href: "tel:" + tel(c.phone) }, h("b", { style: "font-size:18px;min-width:0" }, "📞"), h("span", null, `${c.name} · ${c.phone}`)),
+      delBtn(async () => { await S.store.remove("contacts", c.id); sosSheet(); }))),
     h("div", { class: "row" }, h("div", { style: "flex:1" }, nm), h("div", { style: "flex:1" }, ph),
       h("button", { class: "btn", onclick: async () => { if (!nm.value.trim() || !ph.value.trim()) return; await S.store.set("contacts", newId(), { name: nm.value.trim(), phone: ph.value.trim() }); sosSheet(); } }, "＋")),
-    h("h3", null, t("nearStop")),
-    TEMPLES.map(tp => h("div", { class: "leg" }, h("b", null, tp.emoji + " " + L(tp.name)),
+    h("h2", null, t("nearStop")),
+    TEMPLES.map(tp => h("div", { class: "card" }, h("b", null, tp.emoji + " " + L(tp.name)),
       h("div", { class: "row", style: "margin-top:6px" },
-        h("a", { class: "btn small", href: gnear("hospital", tp.lat, tp.lng), target: "_blank", rel: "noopener" }, "🏥 " + t("hospital")),
-        h("a", { class: "btn small ghost", href: gnear("police station", tp.lat, tp.lng), target: "_blank", rel: "noopener" }, "👮 " + t("police")),
-        tp.contact ? h("a", { class: "btn small ghost", href: "tel:" + tp.contact }, "🛕 Office") : null))),
-    h("p", { class: "muted" }, "Numbers are national helplines. 112 works on any phone, even without a SIM balance.")));
+        ext(gnear("hospital", tp.lat, tp.lng), "🏥 " + t("hospital"), "btn sm"), ext(gnear("police station", tp.lat, tp.lng), "👮 " + t("police")),
+        tp.contact ? h("a", { class: "btn sm line", href: "tel:" + tel(tp.contact) }, "🛕 Office") : null))),
+    h("p", { class: "muted" }, "National helplines. 112 works from any phone.")));
 }
 function shareLocation() {
   if (!navigator.geolocation) return toast(t("locFail"));
@@ -720,20 +971,18 @@ function shareLocation() {
     const url = gmap(pos.coords.latitude.toFixed(5), pos.coords.longitude.toFixed(5));
     const text = `${S.me || "Yatra"}: my location`;
     if (navigator.share) { try { await navigator.share({ title: text, text, url }); } catch (e) { /* cancelled */ } }
-    else { try { await navigator.clipboard.writeText(url); toast("Link copied"); } catch (e) { prompt("Copy:", url); } }
+    else { try { await navigator.clipboard.writeText(url); toast("Link copied"); } catch (e) { toast(url); } }
   }, () => toast(t("locFail")), { enableHighAccuracy: true, timeout: 10000 });
 }
 
 // ----- Settings & sync -----
 function randomCode() {
   const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; let s = "";
-  const r = crypto.getRandomValues(new Uint8Array(12));
-  r.forEach((x, i) => { s += a[x % a.length]; if (i === 3 || i === 7) s += "-"; });
+  crypto.getRandomValues(new Uint8Array(12)).forEach((x, i) => { s += a[x % a.length]; if (i === 3 || i === 7) s += "-"; });
   return "YATRA-" + s;
 }
 function b64e(o) { return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
 function b64d(s) { return JSON.parse(decodeURIComponent(escape(atob(s.replace(/-/g, "+").replace(/_/g, "/"))))); }
-
 const RULES = `rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
@@ -743,72 +992,66 @@ service cloud.firestore {
     }
   }
 }`;
-
 function settingsSheet() {
   const name = h("input", { type: "text", value: S.me, placeholder: t("yourName") });
   const cfgTa = h("textarea", { placeholder: "const firebaseConfig = { apiKey: ..., projectId: ... }" });
   const code = h("input", { type: "text", value: localStorage.getItem("familyCode") || randomCode() });
   const connected = S.store.kind === "cloud";
   sheet(h("div", null,
-    h("h2", null, "⚙︎ " + t("settings")),
-    h("label", { class: "field" }, h("span", null, t("yourName")), name),
-    h("div", { class: "row" },
-      h("button", { class: "btn", onclick: async () => {
-        S.me = name.value.trim(); localStorage.setItem("me", S.me);
-        if (S.me) await S.store.set("members", S.device, { name: S.me, at: Date.now() });
-        toast("✓"); render();
-      } }, t("save")),
-      h("button", { class: "btn ghost", onclick: () => { toggleLang(); settingsSheet(); } }, t("language") + ": " + (S.lang === "en" ? "English" : "ગુજરાતી"))),
-    h("div", { class: "divider" }),
-    h("h2", null, "🔄 " + t("syncTitle") + " · " + (connected ? t("syncOn") : t("syncOff"))),
-    connected ? h("div", null,
-      h("p", { class: "muted" }, t("familyCode") + ": " + localStorage.getItem("familyCode")),
+    h("div", { class: "title-xl" }, "⚙︎ " + t("settings")),
+    h("div", { class: "card" },
+      h("label", { class: "field" }, h("span", null, t("yourName")), name),
       h("div", { class: "row" },
-        h("button", { class: "btn gold", onclick: shareInvite }, "📨 " + t("invite")),
-        h("button", { class: "btn ghost", onclick: () => { localStorage.removeItem("fbConfig"); localStorage.removeItem("familyCode"); bindStore(local); settingsSheet(); render(); } }, t("disconnect"))))
-    : h("div", null,
-      h("p", null, t("syncHelp")),
-      h("details", null, h("summary", null, h("b", null, t("setupGuide"))),
-        h("ol", { class: "clean" },
-          h("li", null, "Open console.firebase.google.com and sign in with any Google account. Tap 'Create a project', name it 'yatra', turn Google Analytics off."),
-          h("li", null, "Build → Authentication → Get started → Sign-in method → enable 'Anonymous'."),
-          h("li", null, "Build → Firestore Database → Create database → choose a location (asia-south1, Mumbai) → start in production mode."),
-          h("li", null, "Firestore → Rules → replace everything with the rules below → Publish."),
-          h("li", null, "Project settings (⚙︎) → Your apps → Web (</>) → register app 'yatra' (no hosting). Copy the firebaseConfig block and paste it here."),
-          h("li", null, "Tap Connect, then 'Share invite link' and send it to the family on WhatsApp.")),
-        h("code", { class: "block" }, RULES),
-        h("button", { class: "btn small ghost", onclick: async () => { try { await navigator.clipboard.writeText(RULES); toast("Rules copied"); } catch (e) { /* ignore */ } } }, "Copy rules")),
-      h("label", { class: "field" }, h("span", null, t("firebaseConfig")), cfgTa),
-      h("label", { class: "field" }, h("span", null, t("familyCode")), code),
-      h("button", { class: "btn block", onclick: async () => {
-        const cfg = parseConfig(cfgTa.value);
-        if (!cfg) return toast("Config not recognised. Paste the whole firebaseConfig block.");
-        if (code.value.trim().length < 16) return toast("Family code too short");
-        localStorage.setItem("fbConfig", JSON.stringify(cfg)); localStorage.setItem("familyCode", code.value.trim());
-        const before = await local.dumpAll();
-        if (await tryCloud()) {
-          // copy anything saved on this phone before sync into the family space
-          for (const [col, rows] of Object.entries(before)) for (const r of rows) { const { id, ...rest } = r; await S.store.set(col, id, rest).catch(() => {}); }
-          toast("✓ " + t("syncOn")); settingsSheet(); render();
-        }
-      } }, t("connect"))),
-    h("div", { class: "divider" }),
-    h("p", { class: "muted" }, "Install: in Safari tap Share → 'Add to Home Screen'. The app then opens full screen and works offline for the plan and temple pages.")));
+        h("button", { class: "btn", onclick: async () => { S.me = name.value.trim(); localStorage.setItem("me", S.me); if (S.me) await S.store.set("members", S.device, { name: S.me, at: Date.now() }); toast("✓"); render(true); } }, t("save")),
+        h("button", { class: "btn line", onclick: () => { toggleLang(); settingsSheet(); } }, t("language") + ": " + (S.lang === "en" ? "English" : "ગુજરાતી")))),
+    h("div", { class: "card" },
+      h("h2", null, "🔄 " + t("syncTitle") + " · " + (connected ? t("syncOn") : t("syncOff"))),
+      connected ? h("div", null,
+        h("p", { class: "muted" }, t("familyCode") + ": " + localStorage.getItem("familyCode")),
+        h("div", { class: "row" },
+          h("button", { class: "btn gold", onclick: shareInvite }, "📨 " + t("invite")),
+          h("button", { class: "btn line", onclick: () => { localStorage.removeItem("fbConfig"); localStorage.removeItem("familyCode"); bindStore(local); settingsSheet(); render(true); } }, t("disconnect"))))
+      : h("div", null,
+        h("p", null, t("syncHelp")),
+        h("details", null, h("summary", null, h("b", null, t("setupGuide"))),
+          h("ol", { class: "clean" },
+            h("li", null, "Open console.firebase.google.com and sign in with any Google account. Tap 'Create a project', name it 'yatra', turn Google Analytics off."),
+            h("li", null, "Build → Authentication → Get started → Sign-in method → enable 'Anonymous'."),
+            h("li", null, "Build → Firestore Database → Create database → location asia-south1 (Mumbai) → production mode."),
+            h("li", null, "Firestore → Rules → replace everything with the rules below → Publish."),
+            h("li", null, "Project settings (⚙︎) → Your apps → Web (</>) → register app 'yatra' (no hosting). Copy the firebaseConfig block and paste it here."),
+            h("li", null, "Tap Connect, then 'Share invite link' and send it to the family on WhatsApp.")),
+          h("code", { class: "block" }, RULES),
+          h("button", { class: "btn sm line", style: "margin-top:6px", onclick: async () => { try { await navigator.clipboard.writeText(RULES); toast("Rules copied"); } catch (e) { /* ignore */ } } }, "Copy rules")),
+        h("label", { class: "field" }, h("span", null, t("firebaseConfig")), cfgTa),
+        h("label", { class: "field" }, h("span", null, t("familyCode")), code),
+        h("button", { class: "btn block", onclick: async () => {
+          const cfg = parseConfig(cfgTa.value);
+          if (!cfg) return toast("Config not recognised. Paste the whole firebaseConfig block.");
+          if (code.value.trim().length < 16) return toast("Family code too short");
+          localStorage.setItem("fbConfig", JSON.stringify(cfg)); localStorage.setItem("familyCode", code.value.trim());
+          const before = await local.dumpAll();
+          if (await tryCloud()) {
+            for (const [col, rows] of Object.entries(before)) for (const r of rows) { const { id, ...rest } = r; await S.store.set(col, id, rest).catch(() => {}); }
+            toast("✓ " + t("syncOn")); settingsSheet(); render(true);
+          }
+        } }, t("connect")))),
+    h("p", { class: "muted" }, "Install: in Safari tap Share → 'Add to Home Screen'. It then opens full screen, and the plan and temple pages work offline.")));
 }
 async function shareInvite() {
   const url = location.origin + location.pathname + "#join=" + b64e({ c: JSON.parse(localStorage.getItem("fbConfig")), f: localStorage.getItem("familyCode") });
   const text = "Join our family yatra app 🚩";
   if (navigator.share) { try { await navigator.share({ title: text, text, url }); } catch (e) { /* cancelled */ } }
-  else { try { await navigator.clipboard.writeText(url); toast("Invite link copied"); } catch (e) { prompt("Copy:", url); } }
+  else { try { await navigator.clipboard.writeText(url); toast("Invite link copied"); } catch (e) { toast(url); } }
 }
 function handleJoin() {
-  const m = location.hash.match(/#join=([\w-]+)/);
-  if (!m) return;
-  let inv; try { inv = b64d(m[1]); } catch (e) { return; }
+  const mm = location.hash.match(/#join=([\w-]+)/);
+  if (!mm) return;
+  let inv; try { inv = b64d(mm[1]); } catch (e) { return; }
   history.replaceState(null, "", location.pathname);
   if (!inv || !inv.c || !inv.f) return;
   const name = h("input", { type: "text", value: S.me, placeholder: t("yourName") });
-  sheet(h("div", null, h("h2", null, "🚩 " + t("joinTitle")),
+  sheet(h("div", null, h("div", { class: "title-xl" }, "🚩 " + t("joinTitle")),
     h("label", { class: "field" }, h("span", null, t("yourName")), name),
     h("button", { class: "btn block", onclick: async () => {
       if (!name.value.trim()) return toast(t("yourName"));
@@ -818,22 +1061,16 @@ function handleJoin() {
     } }, t("joinBtn"))));
 }
 
-// ---------- nav ----------
-function go(tab) { S.tab = tab; localStorage.setItem("tab", tab); render(); }
-function toggleLang() { S.lang = S.lang === "en" ? "gu" : "en"; localStorage.setItem("lang", S.lang); render(); }
-
+// ---------- boot ----------
 document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("click", () => go(b.dataset.tab)));
 $("#langBtn").addEventListener("click", toggleLang);
 $("#sosBtn").addEventListener("click", sosSheet);
-$("#settingsBtn").addEventListener("click", settingsSheet);
+$("#syncState").parentElement.addEventListener("click", settingsSheet);
 $("#sheetClose").addEventListener("click", closeSheet);
 $("#sheet").addEventListener("click", e => { if (e.target.id === "sheet") closeSheet(); });
-window.addEventListener("offline", () => toast(t("offline")));
-
 bindStore(local);
 render();
-handleJoin();
 tryCloud();
-setInterval(() => { if (S.tab === "today" && !document.querySelector("#view :focus")) render(); }, 60000);
-
+handleJoin();
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+setInterval(() => { if (S.tab === "today" && !document.activeElement.matches("input,textarea,select")) render(true); }, 5 * 60000);
