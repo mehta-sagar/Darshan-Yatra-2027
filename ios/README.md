@@ -34,7 +34,7 @@ Plan a re-install on **12 or 13 Jan**, just before leaving, so it lasts the whol
 |---|---|---|
 | Up to ~10 m, in sight | UWB (Nearby Interaction) | Exact distance (cm level) and a live arrow |
 | Up to ~50 m | Bluetooth / peer Wi-Fi, no internet needed | "Nearby", GPS arrow and distance, Ring their phone |
-| Anywhere | GPS shared over the internet (family sync) | Distance, compass arrow, Google Maps walking route |
+| Anywhere | GPS shared over the internet (the family sync, encrypted) | Distance, compass arrow, Google Maps walking route |
 
 - **iPhone 12 Pro Max:** arrow straight from the UWB chip.
 - **iPhone 14 / 14 Pro Max:** Apple does not give UWB direction on these models, so the app uses
@@ -42,16 +42,18 @@ Plan a re-install on **12 or 13 Jan**, just before leaving, so it lasts the whol
   after a second or two. Distance works right away.
 - Both people need the app open for the exact arrow. **Ring their phone** plays a sound on theirs.
 - Location sharing over the internet turns on by itself on trip days (13–18 Jan), also when the app is
-  closed. To test before, open Find family → ⚙︎ → **Test sharing now**. Needs family sync set up in the
-  web app (More → Family sync). Allow location **Always** when iOS asks.
+  closed, unless that person switched it off. To test before the trip, open Find family → ⚙︎ →
+  **Share my location**. The phone must have joined the family (invite link). Allow location **Always**
+  when iOS asks.
 
 ## For developers
 
 - `DarshanYatra.xcodeproj` (Xcode 16+, iOS 16+), no third-party code.
 - `Sources/Web` — WKWebView shell, JS bridge (`window.YatraNative`), native `navigator.geolocation`.
 - `Sources/Find` — `PeerLink` (MultipeerConnectivity), `UWBLink` (Nearby Interaction),
-  `LocationService` (CoreLocation), `FirestoreREST` (writes `families/{code}/locations/{device}`),
-  SwiftUI screens.
+  `LocationService` (CoreLocation), `RelayClient` (background positions into the web app's encrypted
+  ntfy.sh sync, `locs` collection, same AES-GCM format as `SyncStore`), SwiftUI screens.
 - Bridge contract with the web app: the page may add its own `#findBtn` that calls
   `window.YatraNative.findFamily()`; until then the app inserts one beside `#sosBtn`.
-  Native reads `localStorage` keys `fbConfig`, `familyCode`, `me`, `device`, `lang`.
+  Native reads `localStorage` keys `famKey`, `familyCode`, `me`, `device`, `lang`, `shareLoc`, `relay`,
+  and family positions from the `locs` store in IndexedDB.

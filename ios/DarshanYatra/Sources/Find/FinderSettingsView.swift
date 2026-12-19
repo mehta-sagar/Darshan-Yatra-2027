@@ -8,26 +8,20 @@ struct FinderSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    HStack {
+                Section(footer: Text(L.t("shareAuto"))) {
+                    Toggle(isOn: Binding(get: { family.sharing }, set: { family.setSharing($0) })) {
                         Label(L.t("share"), systemImage: "location.fill")
-                        Spacer()
-                        Text(family.sharing ? "✓" : "—").foregroundColor(family.sharing ? Theme.green : Theme.muted).bold()
-                    }
-                    Text(L.t("shareAuto")).font(.footnote).foregroundColor(Theme.muted)
-                    Toggle(isOn: $family.testSharing) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L.t("testNow"))
-                            Text(L.t("testNowBody")).font(.caption).foregroundColor(Theme.muted)
-                        }
                     }
                     .disabled(!family.identity.hasCloud)
                     if !family.identity.hasCloud {
                         Text(L.t("noSync")).font(.footnote).foregroundColor(.orange)
                     }
-                    if LocationService.shared.status != .authorizedAlways {
-                        Button(L.t("openSettings")) {
-                            if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                    if family.sharing && LocationService.shared.status != .authorizedAlways {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(L.t("needAlways")).font(.footnote).foregroundColor(Theme.muted)
+                            Button(L.t("openSettings")) {
+                                if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                            }
                         }
                     }
                 }

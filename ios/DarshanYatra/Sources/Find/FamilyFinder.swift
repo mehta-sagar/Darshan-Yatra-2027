@@ -2,15 +2,16 @@ import SwiftUI
 import CoreLocation
 import AudioToolbox
 
-/// Who this phone is, read from the web app (More → Family sync, and the name you set there).
+/// Who this phone is, read from the web app's localStorage (family invite link, name, language).
 struct Identity: Equatable {
     var device = ""
     var me = ""
-    var familyCode = ""
-    var apiKey = ""
-    var projectId = ""
+    var famKey = ""         // family secret from the invite link (#fam=…)
+    var familyCode = ""     // older Firebase-style code, used only as a Bluetooth family tag
+    var shareLoc = ""       // "1" on, "0" off, "" not chosen (on by default on trip days)
+    var relay = ""
     var lang = "en"
-    var hasCloud: Bool { !apiKey.isEmpty && !projectId.isEmpty && !familyCode.isEmpty }
+    var hasCloud: Bool { !famKey.isEmpty }
 }
 
 /// One family member as this phone sees them, merged from UWB, Bluetooth and the internet.
@@ -58,7 +59,6 @@ final class FamilyFinder: ObservableObject, PeerLinkDelegate, UWBLinkDelegate {
     @Published private(set) var hint: ConvergenceHint = .none
     @Published private(set) var lastUpload: Date?
     @Published var incomingPing: IncomingPing?
-    @Published var testSharing: Bool { didSet { UserDefaults.standard.set(testSharing, forKey: "testSharing"); updateSharing() } }
     @Published var familyWord: String { didSet { UserDefaults.standard.set(familyWord, forKey: "familyWord"); restartPeers() } }
     @Published var localName: String { didSet { UserDefaults.standard.set(localName, forKey: "localName"); restartPeers() } }
 
@@ -66,8 +66,10 @@ final class FamilyFinder: ObservableObject, PeerLinkDelegate, UWBLinkDelegate {
 
     private var peers: PeerLink?
     private var links: [String: UWBLink] = [:]
-    private var cloud: FirestoreREST?
+    private var relay: RelayClient?
     private var cloudTimer: Timer?
+    /// Runs JavaScript in the web app and returns its string result (set by WebViewController).
+    var webEval: ((String, @escaping (String?) -> Void) -> Void)?
     private var headingToken: UUID?
     private var lastUploadSpot: CLLocation?
     private var uploading = false
@@ -82,12 +84,15 @@ final class FamilyFinder: ObservableObject, PeerLinkDelegate, UWBLinkDelegate {
     static let tripEnd = tripStart.addingTimeInterval(6 * 86_400)
 
     var onTripDays: Bool { (Self.tripStart...Self.tripEnd).contains(Date()) }
-    var sharing: Bool { identity.hasCloud && (onTripDays || testSharing) }
+    /// Explicit "off" in the web app wins; otherwise on during trip days, or when switched on.
+    var sharing: Bool {
+        guard identity.hasCloud, identity.shareLoc != "0" else { return false }
+        return onTripDays || identity.shareLoc == "1"
+    }
     var displayName: String { identity.me.isEmpty ? localName : identity.me }
 
     private init() {
         let d = UserDefaults.standard
-        testSharing = d.bool(forKey: "testSharing")
         familyWord = d.string(forKey: "familyWord") ?? ""
         localName = d.string(forKey: "localName") ?? ""
         UIDevice.current.isBatteryMonitoringEnabled = true
@@ -105,25 +110,25 @@ final class FamilyFinder: ObservableObject, PeerLinkDelegate, UWBLinkDelegate {
         func s(_ k: String) -> String { (body[k] as? String) ?? "" }
         if !s("device").isEmpty { id.device = s("device") }
         id.me = s("me")
+        id.famKey = s("famKey")
         id.familyCode = s("familyCode")
+        id.shareLoc = s("shareLoc")
+        id.relay = s("relay")
         id.lang = s("lang").isEmpty ? "en" : s("lang")
-        id.apiKey = ""; id.projectId = ""
-        if let cfgText = body["fbConfig"] as? String, let data = cfgText.data(using: .utf8),
-           let cfg = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            id.apiKey = cfg["apiKey"] as? String ?? ""
-            id.projectId = cfg["projectId"] as? String ?? ""
-        }
         UserDefaults.standard.set(body.filter { $0.value is String }, forKey: "identity")
         guard id != identity else { return }
-        let peersChanged = id.device != identity.device || id.me != identity.me || id.familyCode != identity.familyCode
-        let cloudChanged = id.apiKey != identity.apiKey || id.projectId != identity.projectId
+        let peersChanged = id.device != identity.device || id.me != identity.me || id.famKey != identity.famKey || id.familyCode != identity.familyCode
+        let cloudChanged = id.famKey != identity.famKey || id.relay != identity.relay
         identity = id
-        if cloudChanged { cloud = id.hasCloud ? FirestoreREST(apiKey: id.apiKey, projectId: id.projectId) : nil }
+        if cloudChanged || (relay == nil && id.hasCloud) { relay = id.hasCloud ? RelayClient(secret: id.famKey, relay: id.relay) : nil }
         if peersChanged { restartPeers() }
         updateSharing()
     }
 
-    private var familyKey: String { identity.familyCode.isEmpty ? familyWord : identity.familyCode }
+    private var familyKey: String {
+        if !identity.famKey.isEmpty { return identity.famKey }
+        return identity.familyCode.isEmpty ? familyWord : identity.familyCode
+    }
 
     // MARK: App lifecycle
 
@@ -316,54 +321,81 @@ final class FamilyFinder: ObservableObject, PeerLinkDelegate, UWBLinkDelegate {
         if sharing, let l = LocationService.shared.last { uploadIfNeeded(l, force: true) }
     }
 
+    /// Background only (the open web app shares by itself). The relay allows ~250 messages a day per
+    /// phone, shared with the web app, so: at most every 8 min when moving 150 m+, a 30 min heartbeat,
+    /// and 90 a day.
     private func uploadIfNeeded(_ l: CLLocation, force: Bool = false) {
-        guard sharing, let cloud, !uploading, l.horizontalAccuracy <= 200 else { return }
-        let minGap: TimeInterval = showFinder ? 8 : (active ? 30 : 60)
-        if !force, let last = lastUpload, -last.timeIntervalSinceNow < minGap,
-           let spot = lastUploadSpot, spot.distance(from: l) < 50 { return }
-        if !force, let last = lastUpload, -last.timeIntervalSinceNow < minGap / 2 { return }
+        guard sharing, !active, let relay, !uploading, l.horizontalAccuracy <= 200 else { return }
+        let d = UserDefaults.standard
+        let today = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
+        if d.double(forKey: "relayDay") != today { d.set(today, forKey: "relayDay"); d.set(0, forKey: "relayCount") }
+        guard d.integer(forKey: "relayCount") < 90 else { return }
+        if !force, let last = lastUpload {
+            let gap = -last.timeIntervalSinceNow
+            let moved = lastUploadSpot.map { $0.distance(from: l) } ?? .infinity
+            if !(gap >= 8 * 60 && moved >= 150) && gap < 30 * 60 { return }
+        }
         uploading = true
         let id = identity, name = displayName, battery = batteryLevel
-        let mode = active ? "open" : "background"
         let bg = UIApplication.shared.beginBackgroundTask(withName: "share-location", expirationHandler: nil)
         Task {
-            do {
-                try await cloud.putLocation(family: id.familyCode, device: id.device, name: name,
-                                            lat: l.coordinate.latitude, lng: l.coordinate.longitude,
-                                            acc: l.horizontalAccuracy, battery: battery, mode: mode)
-                await MainActor.run { self.lastUpload = Date(); self.lastUploadSpot = l }
-            } catch {
-                print("location upload failed", error)
-            }
+            let ok = await relay.postLocation(device: id.device, name: name, lat: l.coordinate.latitude, lng: l.coordinate.longitude,
+                                              acc: l.horizontalAccuracy, battery: battery, mode: "background")
             await MainActor.run {
+                if ok {
+                    self.lastUpload = Date(); self.lastUploadSpot = l
+                    d.set(d.integer(forKey: "relayCount") + 1, forKey: "relayCount")
+                }
                 self.uploading = false
                 UIApplication.shared.endBackgroundTask(bg)
             }
         }
     }
 
+    /// Family positions come from the web app's synced "locs" rows (IndexedDB), refreshed while open.
     func refreshCloud() {
-        guard let cloud, identity.hasCloud else { return }
-        let fam = identity.familyCode, me = identity.device
-        Task {
-            guard let list = try? await cloud.listLocations(family: fam) else { return }
-            await MainActor.run {
-                for c in list where c.device != me {
-                    var m = self.members[c.device] ?? Member(device: c.device, name: c.name)
-                    if !c.name.isEmpty { m.name = c.name }
-                    // A live Bluetooth fix beats an older internet one.
-                    let peerFresh = m.gpsSource == .peer && (m.gpsAt?.timeIntervalSinceNow ?? -999) > -60
-                    if !peerFresh || c.at > (m.gpsAt ?? .distantPast) {
-                        m.gps = CLLocationCoordinate2D(latitude: c.lat, longitude: c.lng)
-                        m.gpsAcc = c.acc
-                        m.gpsAt = c.at
-                        m.gpsSource = .cloud
-                    }
-                    if let b = c.battery { m.battery = b }
-                    self.members[c.device] = m
+        guard let webEval else { return }
+        let me = identity.device
+        webEval(Self.readLocsJS) { [weak self] json in
+            guard let self, let json, let data = json.data(using: .utf8),
+                  let rows = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return }
+            for r in rows {
+                guard let dev = r["id"] as? String, dev != me,
+                      let lat = (r["lat"] as? NSNumber)?.doubleValue, let lng = (r["lng"] as? NSNumber)?.doubleValue else { continue }
+                let name = r["name"] as? String ?? ""
+                let at = Date(timeIntervalSince1970: ((r["at"] as? NSNumber)?.doubleValue ?? 0) / 1000)
+                guard -at.timeIntervalSinceNow < 12 * 3600 else { continue }
+                var m = self.members[dev] ?? Member(device: dev, name: name)
+                if !name.isEmpty && !m.connected { m.name = name }
+                // A live Bluetooth fix beats an older internet one.
+                let peerFresh = m.gpsSource == .peer && (m.gpsAt?.timeIntervalSinceNow ?? -999) > -60
+                if !peerFresh && at > (m.gpsAt ?? .distantPast) {
+                    m.gps = CLLocationCoordinate2D(latitude: lat, longitude: lng)
+                    m.gpsAcc = (r["acc"] as? NSNumber)?.doubleValue ?? 30
+                    m.gpsAt = at
+                    m.gpsSource = .cloud
                 }
+                if let b = (r["battery"] as? NSNumber)?.doubleValue { m.battery = b }
+                if self.members[dev] != m { self.members[dev] = m }
             }
         }
+    }
+
+    private static let readLocsJS = """
+    const db = await new Promise((res, rej) => { const r = indexedDB.open("yatra-local"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    try {
+      if (!db.objectStoreNames.contains("locs")) return "[]";
+      const rows = await new Promise((res, rej) => { const q = db.transaction("locs").objectStore("locs").getAll(); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+      return JSON.stringify(rows.filter(r => !r._del));
+    } finally { db.close(); }
+    """
+
+    /// Turns sharing on/off in the web app too, so there is one switch for both.
+    func setSharing(_ on: Bool) {
+        Haptics.tick()
+        webEval?("localStorage.setItem('shareLoc', '\(on ? "1" : "0")'); if (window.yatraSetShare) window.yatraSetShare(\(on)); return '';") { _ in }
+        identity.shareLoc = on ? "1" : "0"
+        updateSharing()
     }
 
     // MARK: Geometry for the screens

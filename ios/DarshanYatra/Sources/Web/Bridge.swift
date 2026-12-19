@@ -17,7 +17,7 @@ enum Bridge {
   };
 
   // ---- identity ----
-  var KEYS = ["fbConfig", "familyCode", "me", "device", "lang"];
+  var KEYS = ["famKey", "familyCode", "me", "device", "lang", "shareLoc", "relay"];
   var sendIdentity = function () {
     var o = { action: "identity" };
     KEYS.forEach(function (k) { try { o[k] = localStorage.getItem(k); } catch (e) { o[k] = null; } });

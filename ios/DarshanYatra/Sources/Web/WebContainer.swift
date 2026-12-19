@@ -70,6 +70,12 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        FamilyFinder.shared.webEval = { [weak self] js, done in
+            guard let web = self?.web else { return done(nil) }
+            web.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { result in
+                if case .success(let v) = result { done(v as? String) } else { done(nil) }
+            }
+        }
         reload()
         NotificationCenter.default.addObserver(self, selector: #selector(foreground), name: UIApplication.willEnterForegroundNotification, object: nil)
     }
